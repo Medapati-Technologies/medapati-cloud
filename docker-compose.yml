@@ -1,0 +1,46 @@
+networks:
+  medapati-network:
+    driver: bridge
+
+services:
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: medapati123DB
+      POSTGRES_PASSWORD: medapati_cloud
+      POSTGRES_DB: medapati_cloud
+    ports:
+      - "5432:5432"
+    networks:
+      - medapati-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U medapati123DB -d medapati_cloud"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+
+  nats:
+    image: nats:latest
+    ports:
+      - "4222:4222"
+    networks:
+      - medapati-network
+
+  platform:
+    build:
+      context: .
+      dockerfile: services/platform/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    networks:
+      - medapati-network
