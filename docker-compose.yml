@@ -59,6 +59,18 @@ services:
       - PORT=8008
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
+  replay:
+    build:
+      context: .
+      dockerfile: services/replay/Dockerfile
+    ports:
+      - "8081:8081"
+    environment:
+      - PORT=8081
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
+      - REPLAY_SUBJECT=events.replay
+      - SERVICE_NAME=replay-service
     depends_on:
       postgres:
         condition: service_healthy
