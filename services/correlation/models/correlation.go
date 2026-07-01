@@ -1,6 +1,6 @@
 package models
 
 type Correlation struct {
-	CorrelationID string
-	Category      string
+	CorrelationID string `json:"correlation_id"`
+	Category      string `json:"category"`
 }
