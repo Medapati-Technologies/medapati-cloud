@@ -9,12 +9,11 @@ import (
 func CheckService(status bool) *events.Event {
 	if !status {
 		return &events.Event{
-			EventID:       "evt-004",
-			EventType:     "Service down.",
-			Timestamp:     time.Now(),
-			Source:        "DetectionService",
-			CorrelationID: "corr-004",
-			Payload:       status,
+			EventID:   NewEventID(),
+			EventType: "Service down.",
+			Timestamp: time.Now(),
+			Source:    "DetectionService",
+			Payload:   status,
 		}
 	}
 	return nil

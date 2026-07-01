@@ -6,15 +6,14 @@ import (
 	"github.com/medapati-cloud/medapati-cloud/pkg/events"
 )
 
-func CheckErrorRate(rate float64) *events.Event {
-	if rate > 5 {
+func CheckErrorRate(rate float64, threshold float64) *events.Event {
+	if rate > threshold {
 		return &events.Event{
-			EventID:       "evt-002",
-			EventType:     "High Error rate.",
-			Timestamp:     time.Now(),
-			Source:        "DetectionService",
-			CorrelationID: "corr-002",
-			Payload:       rate,
+			EventID:   NewEventID(),
+			EventType: "High Error rate.",
+			Timestamp: time.Now(),
+			Source:    "DetectionService",
+			Payload:   rate,
 		}
 	}
 	return nil

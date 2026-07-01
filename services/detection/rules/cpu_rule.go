@@ -6,15 +6,14 @@ import (
 	"github.com/medapati-cloud/medapati-cloud/pkg/events"
 )
 
-func CheckCPU(cpu float64) *events.Event {
-	if cpu > 80 {
+func CheckCPU(cpu float64, threshold float64) *events.Event {
+	if cpu > threshold {
 		return &events.Event{
-			EventID:       "evt-001",
-			EventType:     "High cpu usage.",
-			Timestamp:     time.Now(),
-			Source:        "DetectionService",
-			CorrelationID: "corr-001",
-			Payload:       cpu,
+			EventID:   NewEventID(),
+			EventType: "High cpu usage.",
+			Timestamp: time.Now(),
+			Source:    "DetectionService",
+			Payload:   cpu,
 		}
 	}
 	return nil

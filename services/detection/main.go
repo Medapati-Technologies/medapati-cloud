@@ -15,6 +15,7 @@ func main() {
 		MemoryUsage: 95,
 		ErrorRate:   6,
 		Service:     true,
+		Latency:     300,
 	}
 
 	events := engine.Evaluate(telemetry)
@@ -26,12 +27,11 @@ func main() {
 
 	for _, event := range events {
 		fmt.Printf(
-			"EventID = %s\nEventType = %s\nSource = %s\nTimestamp = %v\nCorrelationID = %s\nPayload = %f\n\n",
+			"EventID = %s\nEventType = %s\nSource = %s\nTimestamp = %v\nPayload = %f\n\n",
 			event.EventID,
 			event.EventType,
 			event.Source,
 			event.Timestamp,
-			event.CorrelationID,
 			event.Payload,
 		)
 	}
