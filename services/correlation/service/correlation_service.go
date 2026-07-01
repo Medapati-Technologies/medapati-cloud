@@ -1,19 +1,30 @@
 package service
 
 import (
+	"database/sql"
+
+	"github.com/medapati-cloud/medapati-cloud/pkg/events"
 	"github.com/medapati-cloud/medapati-cloud/services/correlation/database"
-	"github.com/medapati-cloud/medapati-cloud/services/correlation/events"
 	"github.com/medapati-cloud/medapati-cloud/services/correlation/models"
 )
 
-func Process(event events.CorrelationEvent) []models.Correlation {
-
-	correlation := models.Correlation{
-		CorrelationID: event.CorrelationID,
-		Category:      event.Category,
+func Process(db *sql.DB, evt events.Event) ([]models.Correlation, error) {
+	payload, ok := evt.Payload.(map[string]interface{})
+	category := ""
+	if ok {
+		if c, ok := payload["category"].(string); ok {
+			category = c
+		}
 	}
 
-	database.Save(correlation)
+	correlation := models.Correlation{
+		CorrelationID: evt.CorrelationID,
+		Category:      category,
+	}
 
-	return database.GetAll()
+	if err := database.Save(db, correlation); err != nil {
+		return nil, err
+	}
+
+	return database.GetAll(db)
 }
