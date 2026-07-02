@@ -14,8 +14,8 @@ import (
 func main() {
 	log.Println("Starting Correlation Service...")
 
-	dbURL := getEnv("DATABASE_URL", "postgres://postgres:password@localhost:5432/medapati?sslmode=disable")
-	port := getEnv("PORT", "8082")
+	dbURL := getEnv("DATABASE_URL", "postgres://medapati:secret@localhost:5432/medapati_clooud?sslmode=disable")
+	port := getEnv("PORT", "8084")
 
 	db, err := sql.Open("postgres", dbURL)
 	if err != nil {
@@ -38,7 +38,7 @@ func main() {
 func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(`{"status":"ok","service":"correlation-service"}`))
+	w.Write([]byte(`{"status":"ok"}`))
 }
 
 func getEnv(key, fallback string) string {
