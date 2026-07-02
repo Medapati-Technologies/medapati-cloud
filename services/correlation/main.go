@@ -14,7 +14,7 @@ import (
 func main() {
 	log.Println("Starting Correlation Service...")
 
-	dbURL := getEnv("DATABASE_URL", "postgres://medapati:secret@localhost:5432/medapati_clooud?sslmode=disable")
+	dbURL := "postgres://medapati123DB:medapati_cloud@localhost:5432/medapati_cloud?sslmode=disable"
 	port := getEnv("PORT", "8084")
 
 	db, err := sql.Open("postgres", dbURL)
