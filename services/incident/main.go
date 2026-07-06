@@ -1,42 +1,32 @@
 package main
 
 import (
-	"log"
-	"net/http"
+	"fmt"
+	"time"
+
+	"github.com/medapati-cloud/medapati-cloud/services/incident/engine"
+	"github.com/medapati-cloud/medapati-cloud/services/incident/models"
 )
 
 func main() {
+	fmt.Println("Incident service running....")
 
-	// Load configuration
-	cfg := loadConfig()
-
-	// Connect to PostgreSQL
-	db, err := ConnectDB(cfg)
-	if err != nil {
-		log.Fatal("Database connection failed:", err)
+	correlationEvent := models.CorrelationEvent{
+		CorrelationID: "corr-x9y8z7w6-v5u4-3210-tsr-qp0987654321",
+		EventType:     "High cpu usage.",
+		Timestamp:     time.Now(),
+		Source:        "CorrelationService",
+		Payload:       85.0,
 	}
-	defer db.Close()
 
-	// Connect to NATS
-	natsClient, err := ConnectNATS(cfg)
-	if err != nil {
-		log.Fatal("NATS connection failed:", err)
-	}
-	defer natsClient.Close()
+	incident := engine.CreateIncident(correlationEvent)
 
-	// Health endpoint
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("Incident Service is Healthy"))
-	})
-
-	log.Println("--------------------------------")
-	log.Println("Incident Service Started")
-	log.Println("Listening on port:", cfg.Port)
-	log.Println("--------------------------------")
-
-	err = http.ListenAndServe(":"+cfg.Port, nil)
-	if err != nil {
-		log.Fatal(err)
-	}
+	fmt.Printf(
+		"IncidentID        = %s\nState             = %s\nCreatedAt         = %v\nCorrelationEvent  = %s (%s)\n",
+		incident.IncidentID,
+		incident.State,
+		incident.CreatedAt,
+		incident.CorrelationEvent.EventID,
+		incident.CorrelationEvent.EventType,
+	)
 }
