@@ -1,5 +1,4 @@
 // Package config provides centralized configuration helpers
-// for all Medapati Cloud services.
 package config
 
 import "os"
