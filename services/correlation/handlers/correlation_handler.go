@@ -23,7 +23,6 @@ type detectionRequest struct {
 	TraceID     string `json:"trace_id"`
 	Service     string `json:"service"`
 	Category    string `json:"category"`
-	Severity    string `json:"severity"`
 	Message     string `json:"message"`
 }
 
@@ -52,7 +51,6 @@ func (h *Handler) CreateCorrelation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	
 	if req.TraceID == "" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -65,7 +63,6 @@ func (h *Handler) CreateCorrelation(w http.ResponseWriter, r *http.Request) {
 		TraceID:     req.TraceID,
 		Service:     req.Service,
 		Category:    req.Category,
-		Severity:    req.Severity,
 		Message:     req.Message,
 		OccurredAt:  time.Now().UTC(),
 	})
@@ -77,7 +74,6 @@ func (h *Handler) CreateCorrelation(w http.ResponseWriter, r *http.Request) {
 			"detection_ids":  corr.DetectionIDs,
 			"service":        corr.Service,
 			"category":       corr.Category,
-			"severity":       corr.Severity,
 		})
 	}
 

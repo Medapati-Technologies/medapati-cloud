@@ -10,10 +10,9 @@ import (
 
 type DetectionInput struct {
 	DetectionID string
-	TraceID     string 
+	TraceID     string
 	Service     string
 	Category    string
-	Severity    string
 	Message     string
 	OccurredAt  time.Time
 }
@@ -70,7 +69,6 @@ func (s *CorrelationService) GroupDetection(d DetectionInput) (models.Correlatio
 		RuleName:      rule.Name,
 		Service:       d.Service,
 		Category:      d.Category,
-		Severity:      d.Severity,
 		Reason:        fmt.Sprintf("detections on %s/%s grouped within %dm window", d.Service, d.Category, rule.TimeWindowMin),
 		CreatedAt:     now,
 		UpdatedAt:     now,

@@ -26,7 +26,6 @@ func NewStore() *Store {
 	return &Store{events: []Event{}}
 }
 
-
 func (s *Store) Publish(eventType, source, traceID, correlationID string, payload map[string]any) Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
