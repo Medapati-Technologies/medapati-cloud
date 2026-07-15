@@ -9,7 +9,7 @@ import (
 
 func Evaluate(t models.Telemetry) []events.Event {
 	var result []events.Event
-	var cfg config.Thresholds
+	cfg := config.DefaultThresholds()
 	if event := rules.CheckCPU(t.CPUusage, cfg.CPUusage); event != nil {
 		result = append(result, *event)
 	}

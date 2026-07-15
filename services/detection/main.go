@@ -2,37 +2,16 @@ package main
 
 import (
 	"fmt"
+	"log"
+	"net/http"
 
-	"github.com/medapati-cloud/medapati-cloud/services/detection/engine"
-	"github.com/medapati-cloud/medapati-cloud/services/detection/models"
+	"github.com/medapati-cloud/medapati-cloud/services/detection/api"
 )
 
 func main() {
-	fmt.Println("Detection service running....")
+	router := api.NewRouter()
 
-	telemetry := models.Telemetry{
-		CPUusage:    85,
-		MemoryUsage: 95,
-		ErrorRate:   6,
-		Service:     true,
-		Latency:     300,
-	}
-
-	events := engine.Evaluate(telemetry)
-
-	if len(events) == 0 {
-		fmt.Println("No Detection events generated")
-		return
-	}
-
-	for _, event := range events {
-		fmt.Printf(
-			"EventID = %s\nEventType = %s\nSource = %s\nTimestamp = %v\nPayload = %f\n\n",
-			event.EventID,
-			event.EventType,
-			event.Source,
-			event.Timestamp,
-			event.Payload,
-		)
-	}
+	port := ":8080"
+	fmt.Printf("Detection service running on http://localhost%s\n", port)
+	log.Fatal(http.ListenAndServe(port, router))
 }
