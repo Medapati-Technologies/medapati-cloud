@@ -20,7 +20,6 @@ func CreateIncident(event models.CorrelationEvent) models.Incident {
 		CorrelationEvent: event,
 	}
 
-	fmt.Printf("Incident created from correlation event: %s\n", event.EventID)
-
+	fmt.Printf("✅ Incident created from correlation event: %s\n", event.EventID)
 	return incident
 }

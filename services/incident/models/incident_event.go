@@ -12,8 +12,8 @@ const (
 )
 
 type Incident struct {
-	IncidentID       string
-	State            IncidentState
-	CreatedAt        time.Time
-	CorrelationEvent CorrelationEvent
+	IncidentID       string           `json:"incidentId"`
+	State            IncidentState    `json:"state"`
+	CreatedAt        time.Time        `json:"createdAt"`
+	CorrelationEvent CorrelationEvent `json:"correlationEvent"`
 }

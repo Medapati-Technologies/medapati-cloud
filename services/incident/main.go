@@ -2,31 +2,36 @@ package main
 
 import (
 	"fmt"
-	"time"
+	"log"
+	"net/http"
+	"os"
 
-	"github.com/medapati-cloud/medapati-cloud/services/incident/engine"
-	"github.com/medapati-cloud/medapati-cloud/services/incident/models"
+	"github.com/medapati-cloud/medapati-cloud/services/incident/internal/handlers"
 )
 
 func main() {
-	fmt.Println("Incident service running....")
-
-	correlationEvent := models.CorrelationEvent{
-		CorrelationID: "corr-x9y8z7w6-v5u4-3210-tsr-qp0987654321",
-		EventType:     "High cpu usage.",
-		Timestamp:     time.Now(),
-		Source:        "CorrelationService",
-		Payload:       85.0,
+	// Get port from environment or use default
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8002" // Default port from docker-compose.yml
 	}
 
-	incident := engine.CreateIncident(correlationEvent)
+	// Initialize incident store
+	store := handlers.NewIncidentStore()
 
-	fmt.Printf(
-		"IncidentID        = %s\nState             = %s\nCreatedAt         = %v\nCorrelationEvent  = %s (%s)\n",
-		incident.IncidentID,
-		incident.State,
-		incident.CreatedAt,
-		incident.CorrelationEvent.EventID,
-		incident.CorrelationEvent.EventType,
-	)
+	// Setup routes using Go 1.22+ routing
+	http.HandleFunc("GET /health", store.HealthHandler)
+	http.HandleFunc("POST /api/v1/incidents", store.CreateIncidentHandler)
+	http.HandleFunc("GET /api/v1/incidents", store.GetIncidentsHandler)
+	http.HandleFunc("GET /api/v1/incidents/{id}", store.GetIncidentByIDHandler)
+
+	fmt.Printf("🚀 Incident Service running on port %s\n", port)
+	fmt.Println("📍 Endpoints:")
+	fmt.Println("   GET  /health")
+	fmt.Println("   POST /api/v1/incidents")
+	fmt.Println("   GET  /api/v1/incidents")
+	fmt.Println("   GET  /api/v1/incidents/{id}")
+
+	// Start server (this blocks and keeps service running)
+	log.Fatal(http.ListenAndServe(":"+port, nil))
 }
