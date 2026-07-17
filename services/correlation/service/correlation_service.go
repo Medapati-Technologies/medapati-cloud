@@ -1,10 +1,13 @@
 package service
 
 import (
+	"database/sql"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
+	"github.com/medapati-cloud/medapati-cloud/services/correlation/database"
 	"github.com/medapati-cloud/medapati-cloud/services/correlation/models"
 )
 
@@ -27,20 +30,35 @@ type CorrelationRule struct {
 
 type CorrelationService struct {
 	mu      sync.Mutex
+	db      *sql.DB
 	rules   []CorrelationRule
 	active  map[string]*models.Correlation
 	all     map[string]models.Correlation
 	counter int
 }
 
-func NewCorrelationService() *CorrelationService {
-	return &CorrelationService{
+func NewCorrelationService(db *sql.DB) *CorrelationService {
+	s := &CorrelationService{
+		db: db,
 		rules: []CorrelationRule{
 			{Name: "same-service-category", Service: "*", Category: "*", TimeWindowMin: 10, Enabled: true},
 		},
 		active: make(map[string]*models.Correlation),
 		all:    make(map[string]models.Correlation),
 	}
+
+	if existing, err := database.GetAll(db); err != nil {
+		log.Printf("warning: failed to load existing correlations: %v", err)
+	} else {
+		for _, c := range existing {
+			cc := c
+			s.all[cc.CorrelationID] = cc
+			key := cc.Service + "|" + cc.Category
+			s.active[key] = &cc
+		}
+	}
+
+	return s
 }
 
 func (s *CorrelationService) GroupDetection(d DetectionInput) (models.Correlation, bool) {
@@ -57,6 +75,10 @@ func (s *CorrelationService) GroupDetection(d DetectionInput) (models.Correlatio
 			existing.DetectionIDs = append(existing.DetectionIDs, d.DetectionID)
 			existing.UpdatedAt = now
 			s.all[existing.CorrelationID] = *existing
+
+			if err := database.Save(s.db, *existing); err != nil {
+				log.Printf("error: failed to save correlation: %v", err)
+			}
 			return *existing, false
 		}
 	}
@@ -75,15 +97,25 @@ func (s *CorrelationService) GroupDetection(d DetectionInput) (models.Correlatio
 	}
 	s.active[key] = corr
 	s.all[corr.CorrelationID] = *corr
+
+	if err := database.Save(s.db, *corr); err != nil {
+		log.Printf("error: failed to save correlation: %v", err)
+	}
+
 	return *corr, true
 }
 
 func (s *CorrelationService) List() []models.Correlation {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]models.Correlation, 0, len(s.all))
-	for _, c := range s.all {
-		out = append(out, c)
+	out, err := database.GetAll(s.db)
+	if err != nil {
+		log.Printf("warning: failed to read from database, falling back to memory: %v", err)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		fallback := make([]models.Correlation, 0, len(s.all))
+		for _, c := range s.all {
+			fallback = append(fallback, c)
+		}
+		return fallback
 	}
 	return out
 }
