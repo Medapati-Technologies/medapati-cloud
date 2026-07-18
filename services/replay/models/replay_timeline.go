@@ -9,14 +9,13 @@ import (
 //
 // It is a response model only and is not mapped to any database table.
 // The Replay Service builds this model dynamically from the collected
-// events belonging to an incident.
+// events belonging to a trace.
 type ReplayTimeline struct {
-	CorrelationID string         `json:"correlation_id"`
-	IncidentID    string         `json:"incident_id"`
-	StartTime     string         `json:"start_time"`
-	EndTime       string         `json:"end_time"`
-	TotalEvents   int            `json:"total_events"`
-	Events        []events.Event `json:"events"`
+	TraceID     string         `json:"trace_id"`
+	StartTime   string         `json:"start_time"`
+	EndTime     string         `json:"end_time"`
+	TotalEvents int            `json:"total_events"`
+	Events      []events.Event `json:"events"`
 }
    
 

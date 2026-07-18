@@ -7,8 +7,10 @@ import (
 	"net/http"
 
 	"github.com/medapati-cloud/medapati-cloud/pkg/events"
-	"github.com/nats-io/nats.go"
 	"github.com/medapati-cloud/medapati-cloud/services/replay/handlers"
+	"github.com/medapati-cloud/medapati-cloud/services/replay/repository"
+	"github.com/medapati-cloud/medapati-cloud/services/replay/service"
+	"github.com/nats-io/nats.go"
 )
 
 type replayRequest struct {
@@ -27,10 +29,11 @@ type replayServer struct {
 
 func startServer(port string, db *sql.DB, nc *nats.Conn, subject, name string) {
 	server := &replayServer{db: db, nc: nc, subject: subject, name: name}
+	replaySvc := service.NewReplayService(repository.NewDummyReplayRepository())
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", server.healthHandler)
-	mux.HandleFunc("POST /replay", handlers.PostReplayHandler)
-    mux.HandleFunc("GET /replay/{incidentId}", handlers.GetReplayHandler)
+	mux.HandleFunc("POST /replay", server.replayHandler)
+	mux.HandleFunc("GET /replay/{traceID}", handlers.NewGetReplayHandler(replaySvc))
 
 	slog.Info("server starting", "port", port, "subject", subject)
 	if err := http.ListenAndServe(":"+port, mux); err != nil {

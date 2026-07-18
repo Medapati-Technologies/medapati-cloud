@@ -6,13 +6,8 @@ import (
 	"sort"
 
 	"github.com/medapati-cloud/medapati-cloud/pkg/events"
+	"github.com/medapati-cloud/medapati-cloud/services/replay/models"
 )
-
-// ReplayTimeline is the structure the Service builds and hands to the Handler.
-type ReplayTimeline struct {
-	TraceID string         `json:"trace_id"`
-	Events  []events.Event `json:"events"`
-}
 
 // ReplayRepository defines what the Service needs from the Repository layer.
 type ReplayRepository interface {
@@ -29,9 +24,9 @@ func NewReplayService(repo ReplayRepository) *ReplayService {
 	return &ReplayService{repo: repo}
 }
 
-// GetReplayTimeline retrieves events for a correlation ID, sorts them
+// GetReplayTimeline retrieves events for a trace ID, sorts them
 // chronologically, and builds the ReplayTimeline.
-func (s *ReplayService) GetReplayTimeline(TraceID string) (*ReplayTimeline, error) {
+func (s *ReplayService) GetReplayTimeline(TraceID string) (*models.ReplayTimeline, error) {
 	if TraceID == "" {
 		return nil, errors.New("TraceID cannot be empty")
 	}
@@ -42,16 +37,19 @@ func (s *ReplayService) GetReplayTimeline(TraceID string) (*ReplayTimeline, erro
 	}
 
 	if len(evts) == 0 {
-		return nil, errors.New("no events found for correlation id")
+		return nil, errors.New("no events found for trace id")
 	}
 
 	sort.Slice(evts, func(i, j int) bool {
 		return evts[i].Timestamp.Before(evts[j].Timestamp)
 	})
 
-	timeline := &ReplayTimeline{
-		TraceID: TraceID,
-		Events:  evts,
+	timeline := &models.ReplayTimeline{
+		TraceID:     TraceID,
+		StartTime:   evts[0].Timestamp.String(),
+		EndTime:     evts[len(evts)-1].Timestamp.String(),
+		TotalEvents: len(evts),
+		Events:      evts,
 	}
 
 	return timeline, nil

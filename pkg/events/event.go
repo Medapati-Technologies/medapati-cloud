@@ -15,29 +15,29 @@ const (
 )
 
 type Event struct {
-	EventID       string          `json:"event_id"`
-	EventType     string          `json:"event_type"`
-	Timestamp     time.Time       `json:"timestamp"`
-	Source        string          `json:"source"`
-	CorrelationID string          `json:"correlation_id,omitempty"`
-	Version       string          `json:"version"`
-	Payload       json.RawMessage `json:"payload,omitempty"`
+	EventID   string          `json:"event_id"`
+	EventType string          `json:"event_type"`
+	Timestamp time.Time       `json:"timestamp"`
+	Source    string          `json:"source"`
+	TraceID   string          `json:"trace_id,omitempty"`
+	Version   string          `json:"version"`
+	Payload   json.RawMessage `json:"payload,omitempty"`
 }
 
-func NewEvent(eventType, source, correlationID string, payload any) (Event, error) {
+func NewEvent(eventType, source, traceID string, payload any) (Event, error) {
 	rawPayload, err := json.Marshal(payload)
 	if err != nil {
 		return Event{}, err
 	}
 
 	return Event{
-		EventID:       newEventID(),
-		EventType:     eventType,
-		Timestamp:     time.Now().UTC(),
-		Source:        source,
-		CorrelationID: correlationID,
-		Version:       VersionV1,
-		Payload:       rawPayload,
+		EventID:   newEventID(),
+		EventType: eventType,
+		Timestamp: time.Now().UTC(),
+		Source:    source,
+		TraceID:   traceID,
+		Version:   VersionV1,
+		Payload:   rawPayload,
 	}, nil
 }
 

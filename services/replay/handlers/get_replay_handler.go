@@ -3,21 +3,31 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/medapati-cloud/medapati-cloud/services/replay/service"
 )
 
-func GetReplayHandler(w http.ResponseWriter, r *http.Request) {
-	incidentID := r.PathValue("incidentId")
-	if incidentID == "" {
-	http.Error(w, "incidentId is required", http.StatusBadRequest)
-	return
-}
-response := map[string]any{
-	"status":     "success",
-	"message":    "GET Replay Handler is Working",
-	"incidentId": incidentID,
-}
+// NewGetReplayHandler returns an http.HandlerFunc that reads the trace ID
+// from the request path, asks the Replay Service for the timeline, and
+// marshals the result as JSON. It contains no business logic of its own.
+func NewGetReplayHandler(svc *service.ReplayService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		traceID := r.PathValue("traceID")
 
-w.Header().Set("Content-Type", "application/json")
-json.NewEncoder(w).Encode(response)
+		timeline, err := svc.GetReplayTimeline(traceID)
+		if err != nil {
+			switch err.Error() {
+			case "TraceID cannot be empty":
+				http.Error(w, err.Error(), http.StatusBadRequest)
+			case "no events found for trace id":
+				http.Error(w, err.Error(), http.StatusNotFound)
+			default:
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+			return
+		}
 
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(timeline)
+	}
 }
