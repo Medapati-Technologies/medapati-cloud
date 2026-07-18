@@ -51,10 +51,7 @@ func NewCorrelationService(db *sql.DB) *CorrelationService {
 		log.Printf("warning: failed to load existing correlations: %v", err)
 	} else {
 		for _, c := range existing {
-			cc := c
-			s.all[cc.CorrelationID] = cc
-			key := cc.Service + "|" + cc.Category
-			s.active[key] = &cc
+			s.all[c.CorrelationID] = c
 		}
 	}
 
@@ -71,26 +68,38 @@ func (s *CorrelationService) GroupDetection(d DetectionInput) (models.Correlatio
 
 	if existing, ok := s.active[key]; ok {
 		window := time.Duration(rule.TimeWindowMin) * time.Minute
+
 		if now.Sub(existing.UpdatedAt) <= window {
-			existing.DetectionIDs = append(existing.DetectionIDs, d.DetectionID)
+
+			exists := false
+
+			for _, id := range existing.DetectionIDs {
+				if id == d.DetectionID {
+					exists = true
+					break
+				}
+			}
+
+			if !exists {
+				existing.DetectionIDs = append(existing.DetectionIDs, d.DetectionID)
+			}
+
 			existing.UpdatedAt = now
 			s.all[existing.CorrelationID] = *existing
 
 			if err := database.Save(s.db, *existing); err != nil {
 				log.Printf("error: failed to save correlation: %v", err)
 			}
+
 			return *existing, false
 		}
 	}
-
 	s.counter++
 	corr := &models.Correlation{
 		CorrelationID: fmt.Sprintf("corr-%03d", s.counter),
 		TraceID:       d.TraceID,
 		DetectionIDs:  []string{d.DetectionID},
 		RuleName:      rule.Name,
-		Service:       d.Service,
-		Category:      d.Category,
 		Reason:        fmt.Sprintf("detections on %s/%s grouped within %dm window", d.Service, d.Category, rule.TimeWindowMin),
 		CreatedAt:     now,
 		UpdatedAt:     now,
