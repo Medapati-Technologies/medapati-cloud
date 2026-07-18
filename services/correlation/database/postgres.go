@@ -15,10 +15,10 @@ func Save(db *sql.DB, c models.Correlation) error {
 	defer tx.Rollback()
 
 	_, err = tx.Exec(
-		`INSERT INTO correlations (correlation_id, trace_id, rule_name, service, category, reason, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		`INSERT INTO correlations (correlation_id, trace_id, rule_name, reason, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6)
 		 ON CONFLICT (correlation_id) DO UPDATE SET updated_at = EXCLUDED.updated_at`,
-		c.CorrelationID, c.TraceID, c.RuleName, c.Service, c.Category, c.Reason, c.CreatedAt, c.UpdatedAt,
+		c.CorrelationID, c.TraceID, c.RuleName, c.Reason, c.CreatedAt, c.UpdatedAt,
 	)
 	if err != nil {
 		return err
@@ -41,8 +41,7 @@ func Save(db *sql.DB, c models.Correlation) error {
 
 func GetAll(db *sql.DB) ([]models.Correlation, error) {
 	rows, err := db.Query(
-		`SELECT c.correlation_id, c.trace_id, c.rule_name, c.service, c.category, c.reason,
-		        c.created_at, c.updated_at,
+		`SELECT c.correlation_id, c.trace_id, c.rule_name, c.reason, c.created_at, c.updated_at,
 		        COALESCE(array_agg(cd.detection_id) FILTER (WHERE cd.detection_id IS NOT NULL), '{}')
 		 FROM correlations c
 		 LEFT JOIN correlation_detections cd ON cd.correlation_id = c.correlation_id
@@ -59,7 +58,7 @@ func GetAll(db *sql.DB) ([]models.Correlation, error) {
 		var c models.Correlation
 		var detIDs []string
 		if err := rows.Scan(
-			&c.CorrelationID, &c.TraceID, &c.RuleName, &c.Service, &c.Category, &c.Reason,
+			&c.CorrelationID, &c.TraceID, &c.RuleName, &c.Reason,
 			&c.CreatedAt, &c.UpdatedAt, pq.Array(&detIDs),
 		); err != nil {
 			return nil, err
