@@ -3,6 +3,7 @@ module github.com/medapati-cloud/medapati-cloud
 go 1.26.4
 
 require (
+	github.com/joho/godotenv v1.5.1
 	github.com/lib/pq v1.12.3
 	github.com/nats-io/nats.go v1.52.0
 )

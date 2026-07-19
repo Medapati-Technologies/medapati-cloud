@@ -44,3 +44,19 @@ services:
         condition: service_started
     networks:
       - medapati-network
+
+
+  recovery-service:
+    build:
+      context: .
+      dockerfile: services/recovery/Dockerfile
+    ports:
+      - "8088:8088"
+    environment:
+      - PORT=8088
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
+    depends_on:
+      - postgres
+    networks:
+      - medapati-network 
