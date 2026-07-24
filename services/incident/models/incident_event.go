@@ -13,6 +13,8 @@ const (
 
 type Incident struct {
 	IncidentID       string           `json:"incidentId"`
+	TraceID          string           `json:"traceId"`                 // REQUIRED: Propagated
+	CorrelationID    string           `json:"correlationId,omitempty"` // REQUIRED at this stage: Propagated
 	State            IncidentState    `json:"state"`
 	CreatedAt        time.Time        `json:"createdAt"`
 	CorrelationEvent CorrelationEvent `json:"correlationEvent"`
