@@ -1,0 +1,65 @@
+package storage
+
+import (
+	"sync"
+
+	"medapati-cloud/internal/models"
+)
+
+// Storage defines the common interface for both Memory and Postgres stores.
+type Storage interface {
+	Save(v *models.Validation) error
+	Get(id string) (*models.Validation, bool)
+	GetAll() []*models.Validation
+	GetByRecoveryID(recoveryID string) (*models.Validation, bool)
+}
+
+type MemoryStore struct {
+	mu          sync.RWMutex
+	validations map[string]*models.Validation
+}
+
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{
+		validations: make(map[string]*models.Validation),
+	}
+}
+
+func (s *MemoryStore) Save(v *models.Validation) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.validations[v.ValidationID] = v
+	return nil
+}
+
+func (s *MemoryStore) Get(id string) (*models.Validation, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	v, exists := s.validations[id]
+	return v, exists
+}
+
+func (s *MemoryStore) GetAll() []*models.Validation {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	result := make([]*models.Validation, 0)
+	for _, v := range s.validations {
+		result = append(result, v)
+	}
+	return result
+}
+
+func (s *MemoryStore) GetByRecoveryID(recoveryID string) (*models.Validation, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, v := range s.validations {
+		if v.RecoveryID == recoveryID {
+			return v, true
+		}
+	}
+	return nil, false
+}
