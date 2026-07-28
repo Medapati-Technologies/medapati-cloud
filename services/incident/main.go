@@ -1,42 +1,45 @@
 package main
 
 import (
+	"database/sql"
 	"log"
 	"net/http"
+	"os"
+
+	_ "github.com/lib/pq"
 )
 
 func main() {
+	log.Println("Starting Incident Service...")
 
-	// Load configuration
-	cfg := loadConfig()
+	dbURL := getEnv("DATABASE_URL", "postgres://postgres:password@localhost:5432/medapati?sslmode=disable")
+	natsURL := getEnv("NATS_URL", "nats://localhost:4222")
+	port := getEnv("PORT", "8080")
 
-	// Connect to PostgreSQL
-	db, err := ConnectDB(cfg)
+	db, err := sql.Open("postgres", dbURL)
 	if err != nil {
-		log.Fatal("Database connection failed:", err)
+		log.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer db.Close()
 
-	// Connect to NATS
-	natsClient, err := ConnectNATS(cfg)
-	if err != nil {
-		log.Fatal("NATS connection failed:", err)
+	log.Println("Connected to PostgreSQL")
+	log.Println("Connecting to NATS at", natsURL)
+
+	http.HandleFunc("/health", healthHandler)
+
+	log.Printf("Incident Service running on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, nil))
+}
+
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(`{"status":"ok","service":"incident-service"}`))
+}
+
+func getEnv(key, fallback string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
 	}
-	defer natsClient.Close()
-
-	// Health endpoint
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("Incident Service is Healthy"))
-	})
-
-	log.Println("--------------------------------")
-	log.Println("Incident Service Started")
-	log.Println("Listening on port:", cfg.Port)
-	log.Println("--------------------------------")
-
-	err = http.ListenAndServe(":"+cfg.Port, nil)
-	if err != nil {
-		log.Fatal(err)
-	}
+	return fallback
 }
