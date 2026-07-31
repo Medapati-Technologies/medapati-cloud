@@ -26,5 +26,10 @@ func main() {
 	}
 	defer nc.Close()
 
+	if err := subscribeReplayEvents(nc, cfg.Subject); err != nil {
+        slog.Error("failed to subscribe to replay events", "error", err)
+        os.Exit(1)
+    }
+
 	startServer(cfg.Port, db, nc, cfg.Subject, cfg.ServiceName)
 }
