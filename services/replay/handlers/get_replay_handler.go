@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/medapati-cloud/medapati-cloud/services/replay/service"
@@ -16,10 +17,10 @@ func NewGetReplayHandler(svc *service.ReplayService) http.HandlerFunc {
 
 		timeline, err := svc.GetReplayTimeline(traceID)
 		if err != nil {
-			switch err.Error() {
-			case "TraceID cannot be empty":
+			switch {
+			case errors.Is(err, service.ErrTraceIDRequired):
 				http.Error(w, err.Error(), http.StatusBadRequest)
-			case "no events found for trace id":
+			case errors.Is(err, service.ErrNoEventsFound):
 				http.Error(w, err.Error(), http.StatusNotFound)
 			default:
 				http.Error(w, err.Error(), http.StatusInternalServerError)

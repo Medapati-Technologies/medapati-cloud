@@ -11,12 +11,10 @@ import (
 // The Replay Service builds this model dynamically from the collected
 // events belonging to a trace.
 type ReplayTimeline struct {
-	TraceID     string         `json:"trace_id"`
-	StartTime   string         `json:"start_time"`
-	EndTime     string         `json:"end_time"`
-	TotalEvents int            `json:"total_events"`
-	Events      []events.Event `json:"events"`
+	TraceID       string         `json:"trace_id"`
+	CorrelationID string         `json:"correlation_id,omitempty"`
+	StartTime     string         `json:"start_time"`
+	EndTime       string         `json:"end_time"`
+	TotalEvents   int            `json:"total_events"`
+	Events        []events.Event `json:"events"`
 }
-   
-
-

@@ -15,29 +15,31 @@ const (
 )
 
 type Event struct {
-	EventID   string          `json:"event_id"`
-	EventType string          `json:"event_type"`
-	Timestamp time.Time       `json:"timestamp"`
-	Source    string          `json:"source"`
-	TraceID   string          `json:"trace_id,omitempty"`
-	Version   string          `json:"version"`
-	Payload   json.RawMessage `json:"payload,omitempty"`
+	EventID       string          `json:"event_id"`
+	EventType     string          `json:"event_type"`
+	Timestamp     time.Time       `json:"timestamp"`
+	Source        string          `json:"source"`
+	TraceID       string          `json:"trace_id"`
+	CorrelationID string          `json:"correlation_id,omitempty"`
+	Version       string          `json:"version"`
+	Payload       json.RawMessage `json:"payload,omitempty"`
 }
 
-func NewEvent(eventType, source, traceID string, payload any) (Event, error) {
+func NewEvent(eventType, source, traceID, correlationID string, payload any) (Event, error) {
 	rawPayload, err := json.Marshal(payload)
 	if err != nil {
 		return Event{}, err
 	}
 
 	return Event{
-		EventID:   newEventID(),
-		EventType: eventType,
-		Timestamp: time.Now().UTC(),
-		Source:    source,
-		TraceID:   traceID,
-		Version:   VersionV1,
-		Payload:   rawPayload,
+		EventID:       newEventID(),
+		EventType:     eventType,
+		Timestamp:     time.Now().UTC(),
+		Source:        source,
+		TraceID:       traceID,
+		CorrelationID: correlationID,
+		Version:       VersionV1,
+		Payload:       rawPayload,
 	}, nil
 }
 
@@ -50,6 +52,9 @@ func (e Event) Validate() error {
 	}
 	if e.Source == "" {
 		return errors.New("event source is required")
+	}
+	if e.TraceID == "" {
+		return errors.New("event trace id is required")
 	}
 	if e.Timestamp.IsZero() {
 		return errors.New("event timestamp is required")

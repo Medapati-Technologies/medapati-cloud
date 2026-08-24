@@ -3,6 +3,9 @@ package main
 import (
 	"log/slog"
 	"os"
+
+	"github.com/medapati-cloud/medapati-cloud/services/replay/repository"
+	"github.com/medapati-cloud/medapati-cloud/services/replay/service"
 )
 
 func main() {
@@ -26,10 +29,12 @@ func main() {
 	}
 	defer nc.Close()
 
-	if err := subscribeReplayEvents(nc, cfg.Subject); err != nil {
-        slog.Error("failed to subscribe to replay events", "error", err)
-        os.Exit(1)
-    }
+	replaySvc := service.NewReplayService(repository.NewReplayRepository(db))
 
-	startServer(cfg.Port, db, nc, cfg.Subject, cfg.ServiceName)
+	if err := subscribeReplayEvents(nc, cfg.Subject, replaySvc); err != nil {
+		slog.Error("failed to subscribe to replay events", "error", err)
+		os.Exit(1)
+	}
+
+	startServer(cfg.Port, db, nc, cfg.Subject, cfg.ServiceName, replaySvc)
 }

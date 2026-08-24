@@ -2,10 +2,11 @@ package main
 
 import (
 	"encoding/json"
-    "log/slog"
+	"log/slog"
 
-    "github.com/medapati-cloud/medapati-cloud/pkg/events"
-    "github.com/nats-io/nats.go"
+	"github.com/medapati-cloud/medapati-cloud/pkg/events"
+	"github.com/medapati-cloud/medapati-cloud/services/replay/service"
+	"github.com/nats-io/nats.go"
 )
 
 func connectNATS(natsURL string) (*nats.Conn, error) {
@@ -18,9 +19,11 @@ func connectNATS(natsURL string) (*nats.Conn, error) {
 	return nc, nil
 }
 
-func subscribeReplayEvents(nc *nats.Conn, subject string) error {
+// subscribeReplayEvents subscribes to the replay subject and hands every
+// decoded event to the Replay Service. It performs no business logic and no
+// database access of its own.
+func subscribeReplayEvents(nc *nats.Conn, subject string, svc *service.ReplayService) error {
 	_, err := nc.Subscribe(subject, func(msg *nats.Msg) {
-
 		var event events.Event
 
 		if err := json.Unmarshal(msg.Data, &event); err != nil {
@@ -28,29 +31,28 @@ func subscribeReplayEvents(nc *nats.Conn, subject string) error {
 			return
 		}
 
-		// Basic validation
 		if err := event.Validate(); err != nil {
-	        slog.Error("invalid replay event", "error", err)
-	        return
-        }
+			slog.Error("invalid replay event", "error", err)
+			return
+		}
+
+		if err := svc.ProcessEvent(event); err != nil {
+			slog.Error("failed to process replay event",
+				"error", err,
+				"trace_id", event.TraceID,
+				"event_id", event.EventID,
+			)
+			return
+		}
 
 		slog.Info(
-			"replay event received",
+			"replay event stored",
 			"trace_id", event.TraceID,
+			"correlation_id", event.CorrelationID,
+			"event_id", event.EventID,
 			"event_type", event.EventType,
 			"source", event.Source,
 		)
-
-		// TODO:
-        // Call ReplayService.ProcessEvent(event) once the Service layer
-        // implementation is available.
-        //
-        // The Service layer will:
-        // 1. Create a replay session if the Trace ID is new.
-        // 2. Append events to an existing replay session.
-        // 3. Update replay metadata.
-        // 4. Persist the replay session using the Repository layer.
-
 	})
 
 	if err != nil {
