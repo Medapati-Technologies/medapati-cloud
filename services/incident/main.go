@@ -4,34 +4,51 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 
+	"github.com/medapati-cloud/medapati-cloud/services/incident/engine"
 	"github.com/medapati-cloud/medapati-cloud/services/incident/internal/handlers"
 )
 
 func main() {
-	// Get port from environment or use default
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8002" // Default port from docker-compose.yml
-	}
+	// 1. Initialize Engine and Handlers
+	eng := engine.NewIncidentEngine()
+	handler := handlers.NewHandler(eng)
 
-	// Initialize incident store
-	store := handlers.NewIncidentStore()
+	// 2. Setup Router
+	mux := http.NewServeMux()
 
-	// Setup routes using Go 1.22+ routing
-	http.HandleFunc("GET /health", store.HealthHandler)
-	http.HandleFunc("POST /api/v1/incidents", store.CreateIncidentHandler)
-	http.HandleFunc("GET /api/v1/incidents", store.GetIncidentsHandler)
-	http.HandleFunc("GET /api/v1/incidents/{id}", store.GetIncidentByIDHandler)
+	// Health Check
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status": "ok"}`))
+	})
 
-	fmt.Printf("🚀 Incident Service running on port %s\n", port)
-	fmt.Println("📍 Endpoints:")
-	fmt.Println("   GET  /health")
-	fmt.Println("   POST /api/v1/incidents")
-	fmt.Println("   GET  /api/v1/incidents")
-	fmt.Println("   GET  /api/v1/incidents/{id}")
+	// API Routes
+	mux.HandleFunc("/api/v1/incidents", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			handler.CreateIncident(w, r)
+		} else if r.Method == http.MethodGet {
+			handler.GetAllIncidents(w, r)
+		} else {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
 
-	// Start server (this blocks and keeps service running)
-	log.Fatal(http.ListenAndServe(":"+port, nil))
+	// Routes with IDs (Get, State, Evidence)
+	mux.HandleFunc("/api/v1/incidents/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			handler.GetIncidentByID(w, r)
+		} else if r.Method == http.MethodPatch {
+			handler.TransitionState(w, r)
+		} else if r.Method == http.MethodPost {
+			handler.AddEvidence(w, r)
+		} else {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	// 3. Start Server
+	port := "8002"
+	fmt.Printf("🚀 Incident Service starting on port %s\n", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
 }
