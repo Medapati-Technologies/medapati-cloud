@@ -1,6 +1,7 @@
 {
   "Events": [
     {
+      "TraceID": "1",
       "EventID": "evt-001",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -8,8 +9,8 @@
       "Timestamp": "2026-06-26T10:00:00Z",
       "Payload": {
         "FailureType": "service_outage",
-        "Service": "auth-service",
-        "CPUUsage": 5.12,
+        "Service": " AUTH-SERVICE  ",
+        "CPUUsage": 5.123456,
         "MemoryUsage": 20,
         "ResponseTime": 0,
         "ErrorCount": 100,
@@ -17,6 +18,7 @@
       }
     },
     {
+      "TraceID": "2",
       "EventID": "evt-002",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -33,6 +35,7 @@
       }
     },
     {
+      "TraceID": "3",
       "EventID": "evt-003",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -49,6 +52,7 @@
       }
     },
     {
+      "TraceID": "4",
       "EventID": "evt-004",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -65,6 +69,7 @@
       }
     },
     {
+      "TraceID": "5",
       "EventID": "evt-005",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -81,6 +86,7 @@
       }
     },
     {
+      "TraceID": "6",
       "EventID": "evt-006",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -97,6 +103,7 @@
       }
     },
     {
+      "TraceID": "7",
       "EventID": "evt-007",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -113,6 +120,7 @@
       }
     },
     {
+      "TraceID": "8",
       "EventID": "evt-008",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -128,7 +136,8 @@
         "ServiceStatus": "backlogged"
       }
     },
-{
+    {
+      "TraceID": "9",
       "EventID": "evt-009",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -136,15 +145,16 @@
       "Timestamp": "2026-06-26T10:08:00Z",
       "Payload": {
         "FailureType": "traffic_spike",
-        "Service": "user-service",
+        "Service": "auth-service",
         "CPUUsage": 92,
         "MemoryUsage": 85,
         "ResponseTime": 1200,
         "ErrorCount": 15,
-        "ServiceStatus": "slow"
+        "ServiceStatus": "down"
       }
     },
     {
+      "TraceID": "10",
       "EventID": "evt-010",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -161,6 +171,7 @@
       }
     },
     {
+      "TraceID": "11",
       "EventID": "evt-011",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -177,6 +188,7 @@
       }
     },
     {
+      "TraceID": "12",
       "EventID": "evt-012",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -193,6 +205,7 @@
       }
     },
     {
+      "TraceID": "13",
       "EventID": "evt-013",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -209,6 +222,7 @@
       }
     },
     {
+      "TraceID": "14",
       "EventID": "evt-014",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -225,6 +239,7 @@
       }
     },
     {
+      "TraceID": "15",
       "EventID": "evt-015",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -241,6 +256,7 @@
       }
     },
     {
+      "TraceID": "16",
       "EventID": "evt-016",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
@@ -254,22 +270,6 @@
         "ResponseTime": 2500,
         "ErrorCount": 50,
         "ServiceStatus": "critical"
-      }
-    },
-      {
-      "EventID": "evt-017",
-      "EventType": "TelemetryReceived",
-      "Source": "telemetry-service",
-      "CorrelationID": "corr-016",
-      "Timestamp": "2026-06-26T10:15:00Z",
-      "Payload": {
-        "FailureType": "healthy",
-        "Service": "simulation-service",
-        "CPUUsage": 20.0,
-        "MemoryUsage": 35,
-        "ResponseTime": 100,
-        "ErrorCount": 0,
-        "ServiceStatus": "ok"
       }
     }
   ]

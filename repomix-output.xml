@@ -1,0 +1,1551 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+.github/
+  PULL_REQUEST_TEMPLATE.md
+contracts/
+  .gitkeep
+deployments/
+  .gitkeep
+docs/
+  architecture/
+    architecture.md
+    database.md
+    events.md
+  .gitkeep
+frontend/
+  .gitkeep
+migrate/
+  .gitkeep
+  0004_correlation_detections.sql
+pkg/
+  config/
+    config.go
+  database/
+    db.go
+  events/
+    codec.go
+    event.go
+    subjects.go
+    validation.go
+  http/
+    error.go
+    response.go
+  logger/
+    logger.go
+  nats/
+    nats.go
+scripts/
+  .gitkeep
+services/
+  detection/
+    .gitkeep
+  impact/
+    .gitkeep
+  incident/
+    internal/
+      events/
+        incident_events.go
+        nats_clients.go
+      handlers/
+        health_handler.go
+        incident_handler.go
+      models/
+        incident.go
+      repository/
+        incident_repository.go
+        schema.sql
+    repository/
+      incident_repository.go
+      schema.sql
+    .gitkeep
+    Dockerfile
+    go.mod
+    main.go
+    README.md
+  platform/
+    config.go
+    db.go
+    Dockerfile
+    main.go
+    nats.go
+    platform
+    server.go
+  recovery/
+    .gitkeep
+  replay/
+    .gitkeep
+  simulation/
+    .gitkeep
+  telemetry/
+    .gitkeep
+  validation/
+    .gitkeep
+  workflow/
+    .gitkeep
+tests/
+  .gitkeep
+.env.example
+.gitignore
+CONTRIBUTING.md
+docker-compose.yml
+go.mod
+README.md
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path=".github/PULL_REQUEST_TEMPLATE.md">
+## Summary
+
+Describe the changes made in this Pull Request.
+
+## Motivation
+
+Why is this change needed?
+
+## Changes
+
+* Change 1
+* Change 2
+* Change 3
+
+## Validation
+
+How was this tested or verified?
+
+## Notes
+
+Additional context, assumptions, or considerations.
+</file>
+
+<file path="contracts/.gitkeep">
+
+</file>
+
+<file path="deployments/.gitkeep">
+
+</file>
+
+<file path="docs/architecture/architecture.md">
+# Medapati Cloud Architecture
+
+## Platform overview
+
+Medapati Cloud is an Autonomous Infrastructure Cognition Platform that transforms telemetry into operational action. The platform is designed to observe infrastructure signals, identify meaningful failures, correlate related evidence, trigger incident response, and support recovery and validation in a continuous lifecycle.
+
+## Purpose of Medapati Cloud
+
+The purpose of Medapati Cloud is to help engineering teams move from passive monitoring to active operational cognition. Instead of treating signals as isolated events, the platform connects them into a shared operating model that supports detection, response, recovery, and learning.
+
+## Engineering goals
+
+- Establish a clear platform lifecycle from failure to replay.
+- Keep services focused on distinct responsibilities while sharing common contracts.
+- Use event-driven communication to reduce tight coupling between services.
+- Support local development and integration through container-based infrastructure.
+- Create a foundation for progressive expansion in later sprints.
+
+## Repository overview
+
+The repository contains the core platform services, shared packages, deployment assets, and supporting infrastructure needed to run the Medapati Cloud platform. The organization reflects a modular architecture where each service contributes to a larger lifecycle and shares common platform infrastructure.
+
+## Repository structure
+
+- services/: platform services for the lifecycle stages and operational functions.
+- pkg/: shared platform packages, including event definitions and contracts.
+- contracts/: shared API and event contract definitions for future service integration.
+- deployments/: deployment assets and environment configuration.
+- docker-compose.yml: local orchestration for key platform dependencies.
+- scripts/: operational and build helper scripts.
+
+## Repository Layout
+
+The repository follows a modular structure where each service owns a single responsibility while sharing common platform utilities and infrastructure.
+
+```text
+medapati-cloud/
+│
+├── services/
+│   ├── simulation/
+│   ├── telemetry/
+│   ├── detection/
+│   ├── correlation/
+│   ├── incident/
+│   ├── impact/
+│   ├── workflow/
+│   ├── recovery/
+│   ├── validation/
+│   ├── replay/
+│   └── platform/
+│
+├── pkg/
+├── contracts/
+├── deployments/
+├── docs/
+├── scripts/
+├── docker-compose.yml
+├── go.mod
+└── go.sum
+```
+
+## Service architecture
+
+Medapati Cloud is organized as a set of services that each own a stage in the platform lifecycle:
+
+- Simulation: generates or exercises platform scenarios for testing and validation.
+- Telemetry: captures and normalizes operational signals from infrastructure or platform sources.
+- Detection: identifies anomalies or meaningful conditions from incoming telemetry.
+- Correlation: connects related signals into a more complete operational picture.
+- Incident: turns correlated evidence into an incident record and shared operational context.
+- Impact: evaluates the consequence and scope of the incident.
+- Workflow: drives response steps and coordination across the platform.
+- Recovery: manages remediation and restoration actions.
+- Validation: confirms that actions and outcomes meet expected results.
+- Replay: re-emits events for validation, contract testing, and platform verification.
+- Platform: provides the shared platform runtime and foundational integration layer.
+
+## Event-driven architecture
+
+Medapati Cloud uses asynchronous events to connect services in a loosely coupled manner. Each stage of the lifecycle emits or consumes events so that progress can be observed without requiring direct database access or synchronous service-to-service calls.
+
+## Overall platform lifecycle
+
+The platform lifecycle is intentionally expressed as a sequence that moves from detection to learning:
+
+Failure → Telemetry → Detection → Correlation → Incident → Impact → Workflow → Recovery → Validation → Replay
+
+## High-level architecture diagram
+
+```text
+                    +------------------+
+                    |   Simulation     |
+                    +--------+---------+
+                             |
+                             v
++------------------+   +------------------+   +------------------+
+|    Telemetry     |-->|   Detection      |-->|  Correlation     |
++------------------+   +------------------+   +------------------+
+                             |                      |
+                             v                      v
+                    +------------------+   +------------------+
+                    |    Incident      |-->|    Impact        |
+                    +------------------+   +------------------+
+                             |                      |
+                             v                      v
+                    +------------------+   +------------------+
+                    |   Workflow       |-->|   Recovery       |
+                    +------------------+   +------------------+
+                             |                      |
+                             v                      v
+                    +------------------+   +------------------+
+                    |  Validation      |-->|    Replay        |
+                    +------------------+   +------------------+
+                             |
+                             v
+                    +------------------+
+                    |   NATS / Events  |
+                    +------------------+
+```
+
+## Shared packages overview
+
+Shared platform contracts are maintained in the repository to keep event and API semantics consistent across services. The shared event package provides the common event structure used by the platform, while the contracts directories hold future-facing exchange definitions for cross-service integration.
+
+
+
+
+
+## Planned Shared Package Organization
+
+As part of the Core Platform Engineering roadmap, Sprint 02 proposes expanding the shared `pkg` directory to centralize reusable platform utilities and reduce duplication across services.
+
+
+
+```text
+
+pkg/
+│
+├── events/
+│   ├── event.go
+│   ├── subjects.go
+│   ├── validation.go
+│   └── codec.go
+│
+├── database/
+│   └── db.go
+│
+├── nats/
+│   └── nats.go
+│
+├── config/
+│   └── config.go
+│
+├── logger/
+│   └── logger.go
+│
+└── http/
+    ├── response.go
+    └── error.go
+```
+
+These packages provide reusable implementations for database connectivity, NATS messaging, configuration management, logging, HTTP utilities, and shared event contracts, allowing all services to use common platform components instead of maintaining duplicate implementations.
+
+## Docker Compose architecture
+
+Docker Compose provides the local runtime foundation for the platform. It brings up PostgreSQL and NATS as shared infrastructure services and connects the platform and replay services to them. This setup supports local development, integration testing, and service-to-service wiring.
+
+## PostgreSQL
+
+PostgreSQL is the core relational store for the platform runtime. It provides persisted state for service-owned data and supports service health checks and platform integration during local and container-based execution.
+
+## NATS messaging
+
+NATS is the messaging backbone of the platform. It enables asynchronous event publication and consumption across lifecycle services and supports the event-driven architecture at the center of Medapati Cloud.
+
+## Repository organization
+
+The repository is structured to separate platform concerns into service domains, shared contracts, and infrastructure. This allows the platform to evolve by adding or refining services without collapsing the overall architecture into a single monolith.
+
+## Engineering principles
+
+- Service ownership: each service is responsible for its own domain and data boundary.
+- Platform cohesion: shared contracts keep the system understandable and interoperable.
+- Progressive architecture: the platform grows through incremental service and contract maturity.
+- Operational orientation: the design is centered on incidents, response, and recovery.
+- Local readiness: development and integration should be possible through the repository itself.
+
+## Team ownership overview
+
+The Core Platform Engineering team is responsible for the shared platform architecture, infrastructure wiring, and lifecycle coherence. Individual service domains are expected to evolve around the shared platform model while remaining aligned with the broader engineering goals.
+
+## Current Sprint 02 status
+
+The repository currently shows a foundational Sprint 02 state: the core platform and replay services are present, PostgreSQL and NATS are wired through Docker Compose, and a shared event contract exists in the shared package. The architecture is therefore expressed as a working platform skeleton rather than as a fully implemented production system.
+
+## Planned future architecture
+
+Future architecture work will expand the platform from its current foundation into a richer operating system for incident cognition. Planned growth includes more complete service implementations, richer event contracts, expanded data ownership boundaries, and stronger workflow and recovery orchestration across the lifecycle.
+</file>
+
+<file path="docs/architecture/database.md">
+# Database Architecture
+
+## Purpose of PostgreSQL in Medapati Cloud
+
+PostgreSQL serves as the relational data store for the Medapati Cloud platform. It provides a durable foundation for service-owned state and supports the platform’s local development, integration, and operational workflows.
+
+## High-level data ownership
+
+Each service owns its own data and is expected to preserve domain boundaries rather than directly modifying another service’s data. This keeps responsibilities clear and supports the platform’s event-driven design.
+
+## Service ownership model
+
+- Platform: foundational runtime and platform-level state.
+- Telemetry, detection, correlation, incident, impact, workflow, recovery, validation, and replay: each service owns its relevant operational domain data.
+- Communication between services occurs through events and well-defined APIs rather than direct data mutation across services.
+
+## Database design philosophy
+
+The platform follows a service-oriented data philosophy: keep data close to the domain that owns it, preserve clear contracts, and evolve storage design incrementally as the platform matures.
+
+## Future database expansion
+
+Detailed schemas, persistence patterns, and service-specific data models will be added in future sprints as the platform grows beyond its current foundational implementation.
+</file>
+
+<file path="docs/architecture/events.md">
+# Event Architecture
+
+## Event-driven communication overview
+
+Medapati Cloud uses event-driven communication to connect services across the platform lifecycle. This allows each service to contribute to the overall operational flow without requiring direct, tightly coupled integration.
+
+## Why NATS is used
+
+NATS provides a lightweight, asynchronous messaging backbone for the platform. It supports rapid event propagation, loose coupling between services, and a clear separation between event producers and consumers.
+
+## Standard event structure
+
+The shared event model includes:
+
+- Event ID
+- Event Type
+- Timestamp
+- Source Service
+- Correlation ID
+- Payload
+
+## High-level event flow
+
+Platform events flow through the lifecycle in sequence, beginning with telemetry and progressing through detection, correlation, incident formation, impact analysis, workflow execution, recovery, validation, and replay.
+
+## Common platform events
+
+Representative platform events include:
+
+- TelemetryCreated
+- DetectionCreated
+- CorrelationCreated
+- IncidentCreated
+- ImpactCalculated
+- WorkflowStarted
+- RecoveryCompleted
+- ValidationCompleted
+
+## Contract ownership
+
+Shared event contracts are maintained under the shared packages and contracts directories. These contracts provide the common language for cross-service communication and may evolve in future sprints as the platform expands.
+</file>
+
+<file path="docs/.gitkeep">
+
+</file>
+
+<file path="frontend/.gitkeep">
+
+</file>
+
+<file path="migrate/.gitkeep">
+
+</file>
+
+<file path="migrate/0004_correlation_detections.sql">
+CREATE TABLE IF NOT EXISTS correlations (
+    correlation_id VARCHAR(64) PRIMARY KEY,
+    trace_id       VARCHAR(64) NOT NULL,
+    rule_name      VARCHAR(128),
+    reason         TEXT,
+    created_at     TIMESTAMPTZ NOT NULL,
+    updated_at     TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS correlation_detections (
+    id             SERIAL PRIMARY KEY,
+    correlation_id VARCHAR(64) NOT NULL REFERENCES correlations(correlation_id) ON DELETE CASCADE,
+    detection_id   VARCHAR(64) NOT NULL,
+    added_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (correlation_id, detection_id)
+);
+</file>
+
+<file path="pkg/config/config.go">
+// Package config provides centralized configuration helpers
+package config
+
+import "os"
+
+// GetEnv returns the value of an environment variable.
+// If it is not set, the fallback value is returned.
+func GetEnv(key, fallback string) string {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+</file>
+
+<file path="pkg/database/db.go">
+// Package database provides a schema-scoped PostgreSQL connection pool
+// shared by every Medapati Cloud service. Each service gets its own
+// isolated search_path so no service can accidentally query another
+// service's tables (Service Isolation, Architecture Spec §3.3).
+package database
+
+import (
+	"database/sql"
+	"fmt"
+	"log/slog"
+	"time"
+
+	_ "github.com/lib/pq"
+)
+
+// Config holds everything needed to open a schema-scoped connection pool.
+type Config struct {
+	DSN             string        // postgres://user:pass@host:port/db
+	SchemaName      string        // e.g. "incident_service" — enforces isolation
+	MaxOpenConns    int
+	MaxIdleConns    int
+	ConnMaxLifetime time.Duration
+}
+
+// Connect opens a pool and sets the Postgres search_path to cfg.SchemaName,
+// so every query issued through the returned *sql.DB is automatically
+// scoped to that service's schema.
+func Connect(cfg Config) (*sql.DB, error) {
+	if cfg.SchemaName == "" {
+		return nil, fmt.Errorf("database: SchemaName is required")
+	}
+
+	db, err := sql.Open("postgres", cfg.DSN)
+	if err != nil {
+		return nil, fmt.Errorf("database: open failed: %w", err)
+	}
+
+	if cfg.MaxOpenConns > 0 {
+		db.SetMaxOpenConns(cfg.MaxOpenConns)
+	}
+	if cfg.MaxIdleConns > 0 {
+		db.SetMaxIdleConns(cfg.MaxIdleConns)
+	}
+	if cfg.ConnMaxLifetime > 0 {
+		db.SetConnMaxLifetime(cfg.ConnMaxLifetime)
+	}
+
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("database: ping failed: %w", err)
+	}
+
+	// Scope every subsequent query on this pool to the service's own schema.
+	setSearchPath := fmt.Sprintf("SET search_path TO %q", cfg.SchemaName)
+	if _, err := db.Exec(setSearchPath); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("database: failed to set search_path: %w", err)
+	}
+
+	slog.Info("connected to PostgreSQL",
+		"schema", cfg.SchemaName,
+		"maxOpenConns", cfg.MaxOpenConns,
+		"maxIdleConns", cfg.MaxIdleConns,
+	)
+
+	return db, nil
+}
+
+// HealthCheck pings the pool. Intended for use by the future pkg/health
+// package (see Shared Package Spec §8) to power each service's /health endpoint.
+func HealthCheck(db *sql.DB) error {
+	if err := db.Ping(); err != nil {
+		return fmt.Errorf("database: health check failed: %w", err)
+	}
+	return nil
+}
+</file>
+
+<file path="pkg/events/codec.go">
+// Package events — codec.go
+//
+// Encode/Decode are thin wrappers around encoding/json, isolated here
+// so the wire format can change later (e.g. to protobuf) without
+// touching every service that imports pkg/events (Shared Package Spec §3.4).
+package events
+
+import "encoding/json"
+
+// Encode marshals an Event into its wire format (currently JSON).
+func Encode(e Event) ([]byte, error) {
+	return json.Marshal(e)
+}
+
+// Decode unmarshals wire-format bytes back into an Event.
+func Decode(data []byte) (Event, error) {
+	var e Event
+	if err := json.Unmarshal(data, &e); err != nil {
+		return Event{}, err
+	}
+	return e, nil
+}
+</file>
+
+<file path="pkg/events/subjects.go">
+package events
+
+// subjects.go
+//
+// Two things live here, and they must stay in sync with each other and
+// with the lifecycle: NATS subject constants and EventType constants.
+
+// NATS subject constants — lowercase, dot-delimited, matching
+// Architecture Spec §6.3. These are transport addresses: what a service
+// subscribes to on NATS.
+const (
+	SubjectFailureSimulated     = "failure.simulated"
+	SubjectTelemetryGenerated   = "telemetry.generated"
+	SubjectDetectionCreated     = "detection.created"
+	SubjectCorrelationCompleted = "correlation.completed"
+	SubjectIncidentCreated      = "incident.created"
+	SubjectImpactAssessed       = "impact.assessed"
+	SubjectWorkflowSelected     = "workflow.selected"
+	SubjectRecoveryCompleted    = "recovery.completed"
+	SubjectValidationCompleted  = "validation.completed"
+	SubjectReplayRecorded       = "replay.recorded"
+)
+
+// EventType constants — PascalCase, matching the Blueprint's per-service
+// Produces lists (§8), used to populate Event.EventType. These are
+// payload-level identifiers: what an event *is*, independent of which
+// subject it was published on.
+const (
+	EventTypeDetectionCreated    = "DetectionCreated"
+	EventTypeCorrelationCreated  = "CorrelationCreated"
+	EventTypeIncidentCreated     = "IncidentCreated"
+	EventTypeIncidentUpdated     = "IncidentUpdated"
+	EventTypeIncidentResolved    = "IncidentResolved"
+	EventTypeImpactCalculated    = "ImpactCalculated"
+	EventTypeWorkflowStarted     = "WorkflowStarted"
+	EventTypeWorkflowCompleted   = "WorkflowCompleted"
+	EventTypeRecoveryStarted     = "RecoveryStarted"
+	EventTypeRecoveryCompleted   = "RecoveryCompleted"
+	EventTypeValidationCompleted = "ValidationCompleted"
+)
+
+// SubjectForEventType returns the NATS subject a given EventType should
+// be published on, so producers never hardcode subject strings inline.
+//
+// NOTE: several EventTypes share a subject (coarser transport address,
+// finer payload state). Subscribers on a shared subject must switch on
+// EventType to distinguish lifecycle stage. Confirm this mapping against
+// team agreement before relying on it — it's a best-effort reconciliation
+// of the two lists in this file, not something the spec states explicitly.
+func SubjectForEventType(eventType string) (string, bool) {
+	switch eventType {
+	case EventTypeDetectionCreated:
+		return SubjectDetectionCreated, true
+	case EventTypeCorrelationCreated:
+		return SubjectCorrelationCompleted, true
+	case EventTypeIncidentCreated, EventTypeIncidentUpdated, EventTypeIncidentResolved:
+		return SubjectIncidentCreated, true
+	case EventTypeImpactCalculated:
+		return SubjectImpactAssessed, true
+	case EventTypeWorkflowStarted, EventTypeWorkflowCompleted:
+		return SubjectWorkflowSelected, true
+	case EventTypeRecoveryStarted, EventTypeRecoveryCompleted:
+		return SubjectRecoveryCompleted, true
+	case EventTypeValidationCompleted:
+		return SubjectValidationCompleted, true
+	default:
+		return "", false
+	}
+}
+</file>
+
+<file path="pkg/events/validation.go">
+// pkg/events/validation.go
+//
+// Structural validation for platform events, per PRD §10.2 (event-driven
+// principles) and Integration Principles §6.4 ("Validate incoming requests
+// and events"). Validate is the single fail-fast gate every event passes
+// through before it is allowed onto — or accepted off of — a NATS subject.
+//
+// pkg/nats calls Validate on every Publish (see pkg/nats/nats.go) so that a
+// malformed event never leaves a service. Individual services may also call
+// Validate defensively inside a Subscribe handler before acting on an event.
+//
+// TraceID vs CorrelationID (see TraceID & CorrelationID Clarification):
+//   - TraceID is required on every event, with no exceptions. It is
+//     generated once by simulation-service and passed through unchanged by
+//     every downstream service, so Replay can reconstruct a full timeline
+//     regardless of whether correlation ever grouped anything.
+//   - CorrelationID is optional. It is legitimately empty on
+//     failure.simulated, telemetry.generated, and detection.created, and is
+//     only populated starting at correlation-service, once its grouping
+//     algorithm has run. Validate does NOT require CorrelationID — doing so
+//     would reject every valid event upstream of correlation-service.
+package events
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+// Sentinel errors so callers (and tests) can check the failure category
+// with errors.Is instead of parsing message strings.
+var (
+	ErrMissingEventID   = errors.New("events: eventId is required")
+	ErrMissingEventType = errors.New("events: eventType is required")
+	ErrMissingSource    = errors.New("events: source is required")
+	ErrMissingTraceID   = errors.New("events: traceId is required")
+	ErrZeroTimestamp    = errors.New("events: timestamp must be set")
+	ErrUnknownEventType = errors.New("events: eventType is not a recognized event type")
+	ErrInvalidPayload   = errors.New("events: payload must be valid, non-null JSON")
+)
+
+// Validate checks that an Event satisfies the canonical envelope contract
+// defined in event.go / subjects.go (Blueprint §11):
+//
+//   - EventID, EventType, Source, and TraceID are non-empty
+//   - Timestamp has been set (not the zero value)
+//   - EventType is one of the known EventType* constants in subjects.go
+//   - Payload is present and contains structurally valid JSON
+//
+// CorrelationID is deliberately NOT validated here. It is optional and is
+// expected to be empty for every event upstream of correlation-service (see
+// failure.simulated, telemetry.generated, detection.created in the
+// lifecycle table). Rejecting those events for lacking a CorrelationID
+// would be incorrect — a service should not "fix" this by generating an
+// early value; only correlation-service is allowed to call
+// events.NewCorrelationID().
+//
+// Validate performs no business-logic checks (e.g. whether a payload's
+// fields are semantically correct) — that responsibility stays with each
+// domain service, per Service Isolation (Architecture Spec §3.3).
+func Validate(e Event) error {
+	if e.EventID == "" {
+		return ErrMissingEventID
+	}
+
+	if e.EventType == "" {
+		return ErrMissingEventType
+	}
+
+	if e.Source == "" {
+		return ErrMissingSource
+	}
+
+	if e.TraceID == "" {
+		return ErrMissingTraceID
+	}
+
+	if e.Timestamp.IsZero() {
+		return ErrZeroTimestamp
+	}
+
+	if !isKnownEventType(e.EventType) {
+		return fmt.Errorf("%w: %q (event %s)", ErrUnknownEventType, e.EventType, e.EventID)
+	}
+
+	if len(e.Payload) == 0 || !json.Valid(e.Payload) {
+		return fmt.Errorf("%w (event %s)", ErrInvalidPayload, e.EventID)
+	}
+
+	// CorrelationID: intentionally not checked. Empty is valid for
+	// failure.simulated, telemetry.generated, and detection.created;
+	// non-empty is valid from correlation.completed onward. Either state
+	// is acceptable at this layer.
+
+	return nil
+}
+
+// isKnownEventType reports whether eventType matches one of the
+// EventType* constants declared in subjects.go. It reuses
+// SubjectForEventType rather than duplicating the lookup table, so the
+// two files can never drift out of sync.
+func isKnownEventType(eventType string) bool {
+	_, ok := SubjectForEventType(eventType)
+	return ok
+}
+</file>
+
+<file path="pkg/http/error.go">
+package http
+
+import (
+	"encoding/json"
+	"log"
+	stdhttp "net/http"
+)
+
+// ErrorResponse represents a standard API error response.
+type ErrorResponse struct {
+	Success bool   `json:"success"`
+	Error   string `json:"error"`
+}
+
+// Error sends a standardized JSON error response.
+func Error(w stdhttp.ResponseWriter, statusCode int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+	response := ErrorResponse{
+		Success: false,
+		Error:   message,
+	}
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		log.Printf("failed to encode error response: %v", err)
+	}
+}
+</file>
+
+<file path="pkg/http/response.go">
+package http
+
+import (
+	"encoding/json"
+	stdhttp "net/http"
+)
+
+// Response represents a standard successful API response.
+type Response struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+}
+
+// JSON sends a standardized JSON success response.
+func JSON(w stdhttp.ResponseWriter, statusCode int, message string, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+
+	response := Response{
+		Success: true,
+		Message: message,
+		Data:    data,
+	}
+
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		stdhttp.Error(
+			w,
+			"failed to encode response",
+			stdhttp.StatusInternalServerError,
+		)
+	}
+}
+</file>
+
+<file path="pkg/logger/logger.go">
+// Package logger provides a shared logging utility
+package logger
+
+import (
+	"log"
+	"os"
+)
+
+// logger is the shared logger instance.
+// It writes logs to standard output with date and time.
+var logger = log.New(
+	os.Stdout,
+	"",
+	log.Ldate|log.Ltime,
+)
+
+// Info logs informational messages.
+func Info(v ...any) {
+	logger.SetPrefix("[INFO] ")
+	logger.Println(v...)
+}
+
+// Warn logs warning messages.
+func Warn(v ...any) {
+	logger.SetPrefix("[WARN] ")
+	logger.Println(v...)
+}
+
+// Error logs error messages.
+func Error(v ...any) {
+	logger.SetPrefix("[ERROR] ")
+	logger.Println(v...)
+}
+
+// Fatal logs a fatal error and terminates the application.
+func Fatal(v ...any) {
+	logger.SetPrefix("[FATAL] ")
+	logger.Fatal(v...)
+}
+</file>
+
+<file path="pkg/nats/nats.go">
+// Package nats wraps the NATS client so every service publishes and
+// subscribes the same way, with the same validation and encoding
+// behavior (Shared Package Spec §5). No service should import the raw
+// nats.go client library directly — Publish and Subscribe are the only
+// sanctioned way to touch NATS (Integration Principles §6.4).
+package nats
+
+import (
+	"fmt"
+	"log/slog"
+
+	"github.com/medapati-cloud/medapati-cloud/pkg/events"
+
+	"github.com/nats-io/nats.go"
+)
+
+// Client wraps a *nats.Conn so pkg/nats can centralize validation,
+// encoding, and (later) retry/timeout behavior.
+type Client struct {
+	conn *nats.Conn
+}
+
+// Connect opens a connection to the NATS server at url.
+func Connect(url string) (*Client, error) {
+	nc, err := nats.Connect(url)
+	if err != nil {
+		return nil, fmt.Errorf("nats: connect failed: %w", err)
+	}
+	slog.Info("connected to NATS", "url", url)
+	return &Client{conn: nc}, nil
+}
+
+// Publish validates the event, encodes it to JSON, and publishes it to
+// the given subject. Validation happens here so malformed events never
+// leave the service (fail fast, Integration Principles §6.4).
+func (c *Client) Publish(subject string, e events.Event) error {
+	if err := events.Validate(e); err != nil {
+		return fmt.Errorf("nats: event failed validation: %w", err)
+	}
+
+	data, err := events.Encode(e)
+	if err != nil {
+		return fmt.Errorf("nats: encode failed: %w", err)
+	}
+
+	if err := c.conn.Publish(subject, data); err != nil {
+		return fmt.Errorf("nats: publish failed: %w", err)
+	}
+
+	slog.Info("published event", "subject", subject, "eventType", e.EventType, "correlationId", e.CorrelationID)
+	return nil
+}
+
+// Subscribe registers a handler for a subject. Incoming messages are
+// decoded and validated before the handler ever sees them, so business
+// logic always receives a well-formed events.Event.
+func (c *Client) Subscribe(subject string, handler func(events.Event)) error {
+	_, err := c.conn.Subscribe(subject, func(msg *nats.Msg) {
+		e, err := events.Decode(msg.Data)
+		if err != nil {
+			slog.Error("failed to decode event", "subject", subject, "error", err)
+			return
+		}
+		if err := events.Validate(e); err != nil {
+			slog.Error("received invalid event", "subject", subject, "error", err)
+			return
+		}
+		handler(e)
+	})
+	if err != nil {
+		return fmt.Errorf("nats: subscribe failed: %w", err)
+	}
+	slog.Info("subscribed to subject", "subject", subject)
+	return nil
+}
+
+// Close drains and closes the connection. Use in graceful shutdown so
+// in-flight messages aren't dropped.
+func (c *Client) Close() error {
+	return c.conn.Drain()
+}
+</file>
+
+<file path="scripts/.gitkeep">
+
+</file>
+
+<file path="services/detection/.gitkeep">
+
+</file>
+
+<file path="services/impact/.gitkeep">
+
+</file>
+
+<file path="services/incident/internal/events/incident_events.go">
+
+</file>
+
+<file path="services/incident/internal/events/nats_clients.go">
+
+</file>
+
+<file path="services/incident/internal/handlers/health_handler.go">
+
+</file>
+
+<file path="services/incident/internal/handlers/incident_handler.go">
+
+</file>
+
+<file path="services/incident/internal/models/incident.go">
+
+</file>
+
+<file path="services/incident/internal/repository/incident_repository.go">
+package repository
+
+import (
+	"database/sql"
+	"time"
+	"medapati-cloud/services/incident/internal/models"
+)
+
+type IncidentRepository struct {
+	db *sql.DB
+}
+
+func NewIncidentRepository(db *sql.DB) *IncidentRepository {
+	return &IncidentRepository{db: db}
+}
+
+// CreateIncident saves a new incident to the database
+func (r *IncidentRepository) CreateIncident(inc *models.Incident) error {
+	query := `INSERT INTO incidents
+		(id, severity, status, source, title, description, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+	_, err := r.db.Exec(query,
+		inc.ID, inc.Severity, inc.Status,
+		inc.Source, inc.Title, inc.Description,
+		inc.CreatedAt, inc.UpdatedAt)
+	return err
+}
+
+// GetIncident retrieves a single incident by its ID
+func (r *IncidentRepository) GetIncident(id string) (*models.Incident, error) {
+	inc := &models.Incident{}
+	query := `SELECT id, severity, status, source, title,
+		description, created_at, updated_at
+		FROM incidents WHERE id = $1`
+	err := r.db.QueryRow(query, id).Scan(
+		&inc.ID, &inc.Severity, &inc.Status,
+		&inc.Source, &inc.Title, &inc.Description,
+		&inc.CreatedAt, &inc.UpdatedAt)
+	return inc, err
+}
+
+// GetAllIncidents retrieves every incident from the database
+func (r *IncidentRepository) GetAllIncidents() ([]*models.Incident, error) {
+	rows, err := r.db.Query(`SELECT id, severity, status, source,
+		title, description, created_at, updated_at FROM incidents`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var incidents []*models.Incident
+	for rows.Next() {
+		inc := &models.Incident{}
+		rows.Scan(&inc.ID, &inc.Severity, &inc.Status,
+			&inc.Source, &inc.Title, &inc.Description,
+			&inc.CreatedAt, &inc.UpdatedAt)
+		incidents = append(incidents, inc)
+	}
+	return incidents, nil
+}
+
+// UpdateIncidentStatus changes the status of an existing incident
+func (r *IncidentRepository) UpdateIncidentStatus(id, status string) error {
+	query := `UPDATE incidents SET status=$1, updated_at=$2 WHERE id=$3`
+	_, err := r.db.Exec(query, status, time.Now(), id)
+	return err
+}
+</file>
+
+<file path="services/incident/internal/repository/schema.sql">
+CREATE TABLE IF NOT EXISTS incidents (
+    id          VARCHAR(50)  PRIMARY KEY,
+    severity    VARCHAR(20)  NOT NULL,
+    status      VARCHAR(30)  NOT NULL DEFAULT 'open',
+    source      VARCHAR(100) NOT NULL,
+    title       VARCHAR(255) NOT NULL,
+    description TEXT,
+    created_at  TIMESTAMP    NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+</file>
+
+<file path="services/incident/repository/incident_repository.go">
+
+</file>
+
+<file path="services/incident/repository/schema.sql">
+
+</file>
+
+<file path="services/incident/.gitkeep">
+
+</file>
+
+<file path="services/incident/Dockerfile">
+
+</file>
+
+<file path="services/incident/go.mod">
+module github.com/medapati/medapati-cloud/services/incident
+
+go 1.24
+
+require github.com/lib/pq v1.12.3
+</file>
+
+<file path="services/incident/main.go">
+package main
+
+import (
+	"database/sql"
+	"log"
+	"net/http"
+	"os"
+
+	_ "github.com/lib/pq"
+)
+
+func main() {
+	log.Println("Starting Incident Service...")
+
+	dbURL := getEnv("DATABASE_URL", "postgres://postgres:password@localhost:5432/medapati?sslmode=disable")
+	natsURL := getEnv("NATS_URL", "nats://localhost:4222")
+	port := getEnv("PORT", "8080")
+
+	db, err := sql.Open("postgres", dbURL)
+	if err != nil {
+		log.Fatalf("Failed to connect to database: %v", err)
+	}
+	defer db.Close()
+
+	log.Println("Connected to PostgreSQL")
+	log.Println("Connecting to NATS at", natsURL)
+
+	http.HandleFunc("/health", healthHandler)
+
+	log.Printf("Incident Service running on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, nil))
+}
+
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(`{"status":"ok","service":"incident-service"}`))
+}
+
+func getEnv(key, fallback string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+	return fallback
+}
+</file>
+
+<file path="services/incident/README.md">
+
+</file>
+
+<file path="services/platform/Dockerfile">
+FROM golang:1.26 AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
+COPY services/platform ./services/platform
+WORKDIR /app/services/platform
+RUN CGO_ENABLED=0 GOOS=linux go build -o platform .
+FROM alpine:latest
+WORKDIR /app
+COPY --from=builder /app/services/platform/platform .
+EXPOSE 8080
+CMD ["./platform"]
+</file>
+
+<file path="services/recovery/.gitkeep">
+
+</file>
+
+<file path="services/replay/.gitkeep">
+
+</file>
+
+<file path="services/simulation/.gitkeep">
+
+</file>
+
+<file path="services/validation/.gitkeep">
+
+</file>
+
+<file path="services/workflow/.gitkeep">
+
+</file>
+
+<file path="tests/.gitkeep">
+
+</file>
+
+<file path="CONTRIBUTING.md">
+# Contributing to Medapati Cloud
+
+Thank you for contributing to Medapati Cloud.
+
+## Development Workflow
+
+1. Create a branch from main
+2. Make your changes
+3. Commit your changes
+4. Push your branch
+5. Open a Pull Request
+6. Request review
+7. Address feedback
+8. Merge after approval
+
+## Pull Requests
+
+* Keep Pull Requests focused and small
+* Provide a clear summary of changes
+* Explain why the change is needed
+* Include testing details when applicable
+
+## Commit Messages
+
+Use meaningful commit messages that clearly describe the change.
+
+Examples:
+
+* Add telemetry ingestion endpoint
+* Fix incident correlation logic
+* Update Docker Compose configuration
+
+## Expectations
+
+* Prioritize clarity over complexity
+* Communicate blockers early
+* Document assumptions
+* Maintain consistency with existing patterns
+
+## Code of Conduct
+
+Contributors are expected to collaborate professionally, respectfully, and constructively.
+</file>
+
+<file path="pkg/events/event.go">
+// pkg/events/event.go
+package events
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Event is the canonical envelope every service uses to publish and
+// consume platform events (Blueprint §11).
+//
+// TraceID is generated once, at simulation-service, and threaded
+// unchanged through every event in a run — it's what lets Replay
+// reconstruct the full timeline from the very first event, even
+// before correlation has happened.
+//
+// CorrelationID is NOT set at first. It stays empty on
+// failure.simulated, telemetry.generated, and detection.created.
+// correlation-service is the only service that generates it, once its
+// grouping algorithm decides which detections belong to the same
+// incident. From correlation.completed onward, every event carries it.
+type Event struct {
+	EventID       string          `json:"eventId"`
+	EventType     string          `json:"eventType"`
+	Timestamp     time.Time       `json:"timestamp"`
+	Source        string          `json:"source"`
+	TraceID       string          `json:"traceId"`
+	CorrelationID string          `json:"correlationId,omitempty"`
+	Payload       json.RawMessage `json:"payload"`
+}
+
+// New builds a well-formed Event with a generated EventID and current
+// UTC timestamp, so no service ever hand-rolls the envelope.
+//
+// traceID is required for every call — pass the incoming event's
+// TraceID if you're reacting to one, or generate a fresh one only if
+// you are simulation-service originating a brand-new run.
+//
+// correlationID should be passed as "" by every service upstream of
+// correlation-service. Only correlation-service should pass a real,
+// newly generated value here. Every service downstream of
+// correlation-service should pass through whatever CorrelationID it
+// received on the event it's reacting to.
+func New(eventType, source, traceID, correlationID string, payload any) (Event, error) {
+	if traceID == "" {
+		return Event{}, fmt.Errorf("events: traceID is required")
+	}
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return Event{}, fmt.Errorf("events: failed to marshal payload: %w", err)
+	}
+
+	return Event{
+		EventID:       "evt-" + uuid.NewString(),
+		EventType:     eventType,
+		Timestamp:     time.Now().UTC(),
+		Source:        source,
+		TraceID:       traceID,
+		CorrelationID: correlationID,
+		Payload:       raw,
+	}, nil
+}
+
+// NewTraceID generates a fresh TraceID. Only simulation-service should
+// call this — every other service should be threading through the
+// TraceID from the event it's reacting to, not minting a new one.
+func NewTraceID() string {
+	return "trace-" + uuid.NewString()
+}
+
+// NewCorrelationID generates a fresh CorrelationID. Only
+// correlation-service should call this, once its grouping algorithm
+// has decided a set of detections belong together.
+func NewCorrelationID() string {
+	return "corr-" + uuid.NewString()
+}
+</file>
+
+<file path="services/platform/config.go">
+package main
+
+import "os"
+
+type Config struct {
+	Port    string
+	DBURL   string
+	NATSURL string
+}
+
+func loadConfig() Config {
+	return Config{
+		Port:    getEnv("PORT", "8080"),
+		DBURL:   getEnv("DB_URL", ""),
+		NATSURL: getEnv("NATS_URL", ""),
+	}
+}
+
+func getEnv(key, fallback string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+	return fallback
+}
+</file>
+
+<file path="services/platform/db.go">
+package main
+
+import (
+	"database/sql"
+	_ "github.com/lib/pq"
+	"log/slog"
+)
+
+func connectDB(dbURL string) (*sql.DB, error) {
+	db, err := sql.Open("postgres", dbURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Ping(); err != nil {
+		return nil, err
+	}
+	slog.Info("connected to PostgreSQL")
+	return db, nil
+}
+</file>
+
+<file path="services/platform/main.go">
+package main
+
+import (
+	"log/slog"
+	"os"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+
+	cfg := loadConfig()
+	slog.Info("config loaded", "port", cfg.Port)
+
+	db, err := connectDB(cfg.DBURL)
+	if err != nil {
+		slog.Error("failed to connect to postgres", "error", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	nc, err := connectNATS(cfg.NATSURL)
+	if err != nil {
+		slog.Error("failed to connect to nats", "error", err)
+		os.Exit(1)
+	}
+	defer nc.Close()
+
+	startServer(cfg.Port)
+}
+</file>
+
+<file path="services/platform/nats.go">
+package main
+
+import (
+	"github.com/nats-io/nats.go"
+	"log/slog"
+)
+
+func connectNATS(natsURL string) (*nats.Conn, error) {
+	nc, err := nats.Connect(natsURL)
+	if err != nil {
+		return nil, err
+	}
+	slog.Info("connected to NATS")
+	return nc, nil
+}
+</file>
+
+<file path="services/platform/server.go">
+package main
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+)
+
+func startServer(port string) {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]string{
+			"status": "ok",
+		})
+	})
+
+	slog.Info("server starting", "port", port)
+	http.ListenAndServe(":"+port, mux)
+}
+</file>
+
+<file path="services/telemetry/.gitkeep">
+
+</file>
+
+<file path=".gitignore">
+# If you prefer the allow list template instead of the deny list, see community template:
+# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
+#
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Code coverage profiles and other test artifacts
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Dependency directories (remove the comment below to include it)
+# vendor/
+
+# Go workspace file
+go.work
+go.work.sum
+
+# env file
+.env
+
+# Editor/IDE
+# .idea/
+# .vscode/
+correlation
+.DS_Store
+</file>
+
+<file path="go.mod">
+module github.com/medapati-cloud/medapati-cloud
+
+go 1.26.4
+
+require (
+	github.com/google/uuid v1.6.0
+	github.com/lib/pq v1.12.3
+	github.com/nats-io/nats.go v1.52.0
+)
+
+require (
+	github.com/google/uuid v1.6.0
+	github.com/klauspost/compress v1.18.5 // indirect
+	github.com/nats-io/nkeys v0.4.15 // indirect
+	github.com/nats-io/nuid v1.0.1 // indirect
+	golang.org/x/crypto v0.49.0 // indirect
+	golang.org/x/sys v0.42.0 // indirect
+)
+</file>
+
+<file path="README.md">
+# Medapati Cloud
+
+Medapati Cloud is an Autonomous Infrastructure Cognition Platform that transforms telemetry into operational action.
+
+## Core Lifecycle
+
+Telemetry
+→ Detection
+→ Correlation
+→ Incident Formation
+→ Impact Analysis
+→ Workflow Execution
+→ Recovery
+→ Validation
+→ Replay
+
+## Technology Stack
+
+* Go
+* Docker
+* Docker Compose
+* NATS
+* PostgreSQL
+* Prometheus
+* Loki
+* OpenTelemetry
+* Grafana
+* Next.js
+
+## Repository Structure
+
+This repository contains the source code, shared libraries, deployment assets, and supporting components that make up the Medapati Cloud platform.
+
+## Documentation
+
+Product documentation, architecture documents, ADRs, operational guides, and related materials are maintained separately from the source code repository.
+
+## Contributing
+
+See CONTRIBUTING.md for contribution guidelines.
+</file>
+
+</files>
