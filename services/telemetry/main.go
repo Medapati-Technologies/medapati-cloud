@@ -313,7 +313,7 @@ func processHealthEvent(
 		// Attach Alpha's event metadata to the telemetry record.
 		event.TraceID = alphaEvent.TraceID
 		event.Timestamp = eventTime
-		
+		event.CorrelationID = alphaEvent.CorrelationID
 		if err := repo.InsertTelemetry(event); err != nil {
 			slog.Error(
 				"failed to insert telemetry",
