@@ -54,13 +54,17 @@ func main() {
 		var health models.Health
 
 		if err := json.Unmarshal(e.Payload, &health); err != nil {
-			slog.Error("failed to unmarshal Alpha health payload", "error", err)
+			slog.Error(
+				"failed to unmarshal Alpha health payload",
+				"error", err,
+			)
 			return
 		}
 
 		slog.Info(
 			"received health event from Alpha",
 			"trace_id", e.TraceID,
+			"correlation_id", e.CorrelationID,
 			"service", health.Service,
 			"status", health.Status,
 			"version", health.Version,
@@ -70,32 +74,59 @@ func main() {
 	})
 
 	if err != nil {
-		slog.Error("failed to subscribe to failure.simulated", "error", err)
+		slog.Error(
+			"failed to subscribe to failure.simulated",
+			"error", err,
+		)
 	}
 
 	// HTTP Routes
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /health", func(
+		w http.ResponseWriter,
+		r *http.Request,
+	) {
 		if err := database.HealthCheck(db); err != nil {
-			pkghttp.Error(w, http.StatusServiceUnavailable, "database down")
+			pkghttp.Error(
+				w,
+				http.StatusServiceUnavailable,
+				"database down",
+			)
 			return
 		}
 
-		pkghttp.JSON(w, http.StatusOK, "telemetry-service healthy", map[string]string{
-			"status": "ok",
-		})
+		pkghttp.JSON(
+			w,
+			http.StatusOK,
+			"telemetry-service healthy",
+			map[string]string{
+				"status": "ok",
+			},
+		)
 	})
 
-	mux.HandleFunc("/telemetry", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/telemetry", func(
+		w http.ResponseWriter,
+		r *http.Request,
+	) {
 		if r.Method == http.MethodGet {
 			evts, err := repo.GetAllTelemetry()
 			if err != nil {
-				pkghttp.Error(w, http.StatusInternalServerError, err.Error())
+				pkghttp.Error(
+					w,
+					http.StatusInternalServerError,
+					err.Error(),
+				)
 				return
 			}
 
-			pkghttp.JSON(w, http.StatusOK, "telemetry fetched", evts)
+			pkghttp.JSON(
+				w,
+				http.StatusOK,
+				"telemetry fetched",
+				evts,
+			)
 			return
 		}
 
@@ -103,35 +134,67 @@ func main() {
 			var event models.TelemetryEvent
 
 			if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
-				pkghttp.Error(w, http.StatusBadRequest, "Invalid JSON")
+				pkghttp.Error(
+					w,
+					http.StatusBadRequest,
+					"Invalid JSON",
+				)
 				return
 			}
 
 			if err := repo.InsertTelemetry(&event); err != nil {
-				pkghttp.Error(w, http.StatusInternalServerError, "Failed to insert telemetry")
+				pkghttp.Error(
+					w,
+					http.StatusInternalServerError,
+					"Failed to insert telemetry",
+				)
 				return
 			}
 
-			pkghttp.JSON(w, http.StatusCreated, "Telemetry inserted successfully", nil)
+			pkghttp.JSON(
+				w,
+				http.StatusCreated,
+				"Telemetry inserted successfully",
+				nil,
+			)
 			return
 		}
 
-		pkghttp.Error(w, http.StatusMethodNotAllowed, "Method Not Allowed")
+		pkghttp.Error(
+			w,
+			http.StatusMethodNotAllowed,
+			"Method Not Allowed",
+		)
 	})
 
-	mux.HandleFunc("/telemetry/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/telemetry/", func(
+		w http.ResponseWriter,
+		r *http.Request,
+	) {
 		id := strings.TrimPrefix(r.URL.Path, "/telemetry/")
 
 		event, err := repo.GetTelemetryByID(id)
 		if err != nil {
-			pkghttp.Error(w, http.StatusNotFound, "Telemetry not found")
+			pkghttp.Error(
+				w,
+				http.StatusNotFound,
+				"Telemetry not found",
+			)
 			return
 		}
 
-		pkghttp.JSON(w, http.StatusOK, "telemetry found", event)
+		pkghttp.JSON(
+			w,
+			http.StatusOK,
+			"telemetry found",
+			event,
+		)
 	})
 
-	mux.HandleFunc("/telemetry/time", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/telemetry/time", func(
+		w http.ResponseWriter,
+		r *http.Request,
+	) {
 		start := r.URL.Query().Get("start")
 		end := r.URL.Query().Get("end")
 
@@ -176,88 +239,135 @@ func processHealthEvent(
 	alphaEvent events.Event,
 	health models.Health,
 ) {
-	serviceName := strings.TrimSpace(strings.ToLower(health.Service))
-	statusName := strings.TrimSpace(strings.ToLower(health.Status))
+	serviceName := strings.TrimSpace(
+		strings.ToLower(health.Service),
+	)
 
+	statusName := strings.TrimSpace(
+		strings.ToLower(health.Status),
+	)
+
+	// Read the fake telemetry data.
 	data, err := os.ReadFile("events.json")
 	if err != nil {
-		slog.Error("failed to read events.json", "error", err)
+		slog.Error(
+			"failed to read events.json",
+			"error", err,
+		)
 		return
 	}
 
 	var eventFile models.EventFile
 
 	if err := json.Unmarshal(data, &eventFile); err != nil {
-		slog.Error("failed to unmarshal events.json", "error", err)
+		slog.Error(
+			"failed to unmarshal events.json",
+			"error", err,
+		)
 		return
 	}
 
+	// Find the fake telemetry record corresponding
+	// to Alpha's service and status.
 	for i := range eventFile.Events {
 		event := &eventFile.Events[i]
 
 		services.NormalizeTelemetry(&event.Payload)
 
-		if event.Payload.Service == serviceName &&
-			event.Payload.ServiceStatus == statusName {
+		if event.Payload.Service != serviceName ||
+			event.Payload.ServiceStatus != statusName {
+			continue
+		}
 
-			eventTime := alphaEvent.Timestamp
+		eventTime := alphaEvent.Timestamp
 
-			telemetryCheck := models.Telemetry{
-				TraceID:       alphaEvent.TraceID,
-				ServiceName:   event.Payload.Service,
-				CPUUsage:      event.Payload.CPUUsage,
-				MemoryUsage:   event.Payload.MemoryUsage,
-				ResponseTime:  event.Payload.ResponseTime,
-				ServiceStatus: event.Payload.ServiceStatus == "up",
-				Timestamp:     eventTime,
-			}
+		telemetryCheck := models.Telemetry{
+			TraceID:       alphaEvent.TraceID,
+			ServiceName:   event.Payload.Service,
+			CPUUsage:      event.Payload.CPUUsage,
+			MemoryUsage:   event.Payload.MemoryUsage,
+			ResponseTime:  event.Payload.ResponseTime,
+			ServiceStatus: event.Payload.ServiceStatus == "up",
+			Timestamp:     eventTime,
+		}
 
-			if err := services.ValidateTelemetry(telemetryCheck); err != nil {
-				_ = repo.InsertInvalidTelemetry(*event, err.Error())
-
-				_ = repo.InsertLog(models.Log{
-					TraceID:     alphaEvent.TraceID,
-					ServiceName: event.Payload.Service,
-					LogLevel:    "ERROR",
-					Message:     err.Error(),
-					FailureType: event.Payload.FailureType,
-					EventTime:   eventTime,
-				})
-
-				continue
-			}
-
-			event.TraceID = alphaEvent.TraceID
-			event.Timestamp = eventTime
-
-			if err := repo.InsertTelemetry(event); err != nil {
-				slog.Error("failed to insert telemetry", "error", err)
-				continue
-			}
+		// Validate the telemetry obtained from events.json.
+		if err := services.ValidateTelemetry(telemetryCheck); err != nil {
+			_ = repo.InsertInvalidTelemetry(
+				*event,
+				err.Error(),
+			)
 
 			_ = repo.InsertLog(models.Log{
 				TraceID:     alphaEvent.TraceID,
 				ServiceName: event.Payload.Service,
-				LogLevel:    "INFO",
-				Message:     "Telemetry inserted successfully",
+				LogLevel:    "ERROR",
+				Message:     err.Error(),
 				FailureType: event.Payload.FailureType,
 				EventTime:   eventTime,
 			})
 
-			// Publish canonical event using pkg/events
-			pubEvt, err := events.New(
-				events.EventTypeTelemetryReceived,
-				"telemetry-service",
-				alphaEvent.TraceID,
-				alphaEvent.CorrelationID,
-				event.Payload,
-			)
-
-			if err == nil {
-				_ = nc.Publish(events.SubjectTelemetryGenerated, pubEvt)
-			}
-
-			break
+			continue
 		}
+
+		// Attach Alpha's event metadata to the telemetry record.
+		event.TraceID = alphaEvent.TraceID
+		event.Timestamp = eventTime
+		
+		if err := repo.InsertTelemetry(event); err != nil {
+			slog.Error(
+				"failed to insert telemetry",
+				"error", err,
+			)
+			continue
+		}
+
+		_ = repo.InsertLog(models.Log{
+			TraceID:     alphaEvent.TraceID,
+			ServiceName: event.Payload.Service,
+			LogLevel:    "INFO",
+			Message:     "Telemetry inserted successfully",
+			FailureType: event.Payload.FailureType,
+			EventTime:   eventTime,
+		})
+
+		// Create a canonical event using the shared event contract.
+		pubEvt, err := events.New(
+			events.EventTypeTelemetryReceived,
+			"telemetry-service",
+			alphaEvent.TraceID,
+			alphaEvent.CorrelationID,
+			event.Payload,
+		)
+
+		if err != nil {
+			slog.Error(
+				"failed to create telemetry canonical event",
+				"error", err,
+			)
+			return
+		}
+
+		// Publish telemetry to Team Charlie.
+		if err := nc.Publish(
+			events.SubjectTelemetryGenerated,
+			pubEvt,
+		); err != nil {
+			slog.Error(
+				"failed to publish telemetry.generated",
+				"error", err,
+			)
+			return
+		}
+
+		slog.Info(
+			"published telemetry event",
+			"subject", events.SubjectTelemetryGenerated,
+			"trace_id", alphaEvent.TraceID,
+			"correlation_id", alphaEvent.CorrelationID,
+			"service", event.Payload.Service,
+		)
+
+		break
 	}
 }

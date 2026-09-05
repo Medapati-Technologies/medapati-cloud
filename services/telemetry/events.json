@@ -5,7 +5,7 @@
       "EventID": "evt-001",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-001",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:00:00Z",
       "Payload": {
         "FailureType": "service_outage",
@@ -22,7 +22,7 @@
       "EventID": "evt-002",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-002",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:01:00Z",
       "Payload": {
         "FailureType": "dependency_failure",
@@ -39,7 +39,7 @@
       "EventID": "evt-003",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-003",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:02:00Z",
       "Payload": {
         "FailureType": "api_gateway_failure",
@@ -56,7 +56,7 @@
       "EventID": "evt-004",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-004",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:03:00Z",
       "Payload": {
         "FailureType": "event_processing_failure",
@@ -73,7 +73,7 @@
       "EventID": "evt-005",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-005",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:04:00Z",
       "Payload": {
         "FailureType": "database_slowdown",
@@ -90,7 +90,7 @@
       "EventID": "evt-006",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-006",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:05:00Z",
       "Payload": {
         "FailureType": "cache_inconsistency",
@@ -107,7 +107,7 @@
       "EventID": "evt-007",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-007",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:06:00Z",
       "Payload": {
         "FailureType": "storage_system_failure",
@@ -124,7 +124,7 @@
       "EventID": "evt-008",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-008",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:07:00Z",
       "Payload": {
         "FailureType": "queue_backlogs",
@@ -141,7 +141,7 @@
       "EventID": "evt-009",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-009",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:08:00Z",
       "Payload": {
         "FailureType": "traffic_spike",
@@ -158,7 +158,7 @@
       "EventID": "evt-010",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-010",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:09:00Z",
       "Payload": {
         "FailureType": "resource_contention",
@@ -175,7 +175,7 @@
       "EventID": "evt-011",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-011",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:10:00Z",
       "Payload": {
         "FailureType": "dns_name_resolution_failure",
@@ -192,7 +192,7 @@
       "EventID": "evt-012",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-012",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:11:00Z",
       "Payload": {
         "FailureType": "network_partition_failure",
@@ -209,7 +209,7 @@
       "EventID": "evt-013",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-013",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:12:00Z",
       "Payload": {
         "FailureType": "configuration_issues",
@@ -226,7 +226,7 @@
       "EventID": "evt-014",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-014",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:13:00Z",
       "Payload": {
         "FailureType": "deployment_release_failure",
@@ -243,7 +243,7 @@
       "EventID": "evt-015",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-015",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:14:00Z",
       "Payload": {
         "FailureType": "authentication_identity_failure",
@@ -260,7 +260,7 @@
       "EventID": "evt-016",
       "EventType": "TelemetryReceived",
       "Source": "telemetry-service",
-      "CorrelationID": "corr-016",
+      "CorrelationID": "",
       "Timestamp": "2026-06-26T10:15:00Z",
       "Payload": {
         "FailureType": "cascading_failures",
