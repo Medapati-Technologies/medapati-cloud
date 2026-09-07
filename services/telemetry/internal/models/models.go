@@ -50,3 +50,10 @@ type Telemetry struct {
 	ServiceStatus bool
 	Timestamp     time.Time
 }
+type CharlieTelemetry struct {
+    CPUUsage     float64 `json:"cpuUsage"`
+    MemoryUsage  float64 `json:"memoryUsage"`
+    ErrorRate    float64 `json:"errorRate"`
+    ResponseTime float64 `json:"responseTime"`
+    Service      string  `json:"service"`
+}

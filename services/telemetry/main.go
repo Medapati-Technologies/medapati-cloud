@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/medapati-cloud/medapati-cloud/pkg/database"
 	"github.com/medapati-cloud/medapati-cloud/pkg/events"
 	pkghttp "github.com/medapati-cloud/medapati-cloud/pkg/http"
@@ -312,6 +313,7 @@ func processHealthEvent(
 
 		// Attach Alpha's event metadata to the telemetry record.
 		event.TraceID = alphaEvent.TraceID
+		event.EventID = "evt-" + uuid.NewString()
 		event.Timestamp = eventTime
 		event.CorrelationID = alphaEvent.CorrelationID
 		if err := repo.InsertTelemetry(event); err != nil {
@@ -332,12 +334,20 @@ func processHealthEvent(
 		})
 
 		// Create a canonical event using the shared event contract.
+		charliePayload := models.CharlieTelemetry{
+			CPUUsage:     event.Payload.CPUUsage,
+			MemoryUsage:  event.Payload.MemoryUsage,
+			ErrorRate:    float64(event.Payload.ErrorCount),
+			ResponseTime: event.Payload.ResponseTime,
+			Service:      event.Payload.Service,
+		}
+
 		pubEvt, err := events.New(
 			events.EventTypeTelemetryReceived,
 			"telemetry-service",
 			alphaEvent.TraceID,
 			alphaEvent.CorrelationID,
-			event.Payload,
+			charliePayload,
 		)
 
 		if err != nil {
@@ -347,6 +357,8 @@ func processHealthEvent(
 			)
 			return
 		}
+
+		pubEvt.EventID = event.EventID
 
 		// Publish telemetry to Team Charlie.
 		if err := nc.Publish(

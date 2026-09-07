@@ -26,6 +26,7 @@ const (
 // payload-level identifiers: what an event *is*, independent of which
 // subject it was published on.
 const (
+	EventTypeFailureSimulated    = "FailureSimulated"
 	EventTypeTelemetryReceived   = "TelemetryReceived"
 	EventTypeDetectionCreated    = "DetectionCreated"
 	EventTypeCorrelationCreated  = "CorrelationCreated"
@@ -50,6 +51,8 @@ const (
 // of the two lists in this file, not something the spec states explicitly.
 func SubjectForEventType(eventType string) (string, bool) {
 	switch eventType {
+	case EventTypeFailureSimulated:
+		return SubjectFailureSimulated, true
 	case EventTypeTelemetryReceived:
 		return SubjectTelemetryGenerated, true
 	case EventTypeDetectionCreated:

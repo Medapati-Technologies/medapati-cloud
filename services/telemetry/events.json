@@ -31,7 +31,7 @@
         "MemoryUsage": 45,
         "ResponseTime": 1500,
         "ErrorCount": 40,
-        "ServiceStatus": "degraded"
+        "ServiceStatus": "failed"
       }
     },
     {
