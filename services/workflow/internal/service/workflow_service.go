@@ -11,9 +11,9 @@ import (
 	"log"
 	"time"
 
-	"workflow-service/internal/dto/request"
-	"workflow-service/internal/model"
-	"workflow-service/internal/repository"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/dto/request"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/repository"
 )
 
 // Sentinel errors the controller layer maps to specific HTTP status
@@ -170,7 +170,7 @@ func (s *workflowService) ExecuteWorkflow(ctx context.Context, id string) (*mode
 	}
 	s.recordEvent(ctx, id, "started", nil)
 	s.publishStarted(ctx, w)
-    
+
 	return s.executeSteps(ctx, w)
 }
 func (s *workflowService) executeSteps(ctx context.Context, w *model.Workflow) (*model.Workflow, error) {
@@ -206,7 +206,7 @@ func (s *workflowService) executeSteps(ctx context.Context, w *model.Workflow) (
 		}
 	}
 
-return s.completeWorkflow(ctx, w, model.WorkflowStatusCompleted, nil)
+	return s.completeWorkflow(ctx, w, model.WorkflowStatusCompleted, nil)
 }
 func (s *workflowService) executeRecoveryAction(ctx context.Context, step *model.WorkflowStep) error {
 	if step.ActionType == "" {
@@ -296,6 +296,145 @@ func (s *workflowService) HandleImpactCalculated(ctx context.Context, payload Im
 // audit event. Execute and Cancel have slightly different side
 // effects (timestamps, event publishing) so they are not routed
 // through this helper.
+// GenerateResolutionReport creates a detailed technical
+// Plan of Action for the incident.
+func (s *workflowService) GenerateResolutionReport(
+	ctx context.Context,
+	id string,
+) (*model.ResolutionReport, error) {
+
+	w, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	impact := map[string]interface{}{}
+
+	if len(w.ImpactSnapshot) > 0 {
+		if err := json.Unmarshal(w.ImpactSnapshot, &impact); err != nil {
+			return nil, fmt.Errorf(
+				"service: decode impact snapshot: %w",
+				err,
+			)
+		}
+	}
+
+	severity := "unknown"
+	affectedServices := []string{}
+
+	if value, ok := impact["severity"].(string); ok && value != "" {
+		severity = value
+	}
+
+	if services, ok := impact["affectedServices"].([]interface{}); ok {
+		for _, service := range services {
+			if name, ok := service.(string); ok {
+				affectedServices = append(affectedServices, name)
+			}
+		}
+	}
+
+	impactDetails := map[string]interface{}{
+		"severity":         severity,
+		"impact":           impact["impact"],
+		"affectedServices": affectedServices,
+	}
+
+	recommendedResponse := "Assess the incident impact, restore the affected service through the Recovery Service, verify service health and connectivity, and validate the resolution before closing the incident."
+
+	if len(affectedServices) > 0 {
+		recommendedResponse = fmt.Sprintf(
+			"Prioritize recovery of the affected services (%s), verify their health and connectivity, and complete validation before closing the incident.",
+			joinStrings(affectedServices),
+		)
+	}
+
+	planOfAction := []model.POAStep{
+		{
+			StepOrder:      1,
+			Action:         "Assess incident impact",
+			Description:    "Review the reported severity, impact details, and affected services to establish the scope of the incident.",
+			Target:         affectedServices,
+			Reason:         "The impact assessment determines the recovery priority.",
+			ExpectedResult: "The affected services and incident scope are clearly identified.",
+			Status:         model.StepStatusPending,
+		},
+		{
+			StepOrder:      2,
+			Action:         "Execute recovery action",
+			Description:    "Trigger the configured recovery action through the Recovery Service for the affected service.",
+			Target:         affectedServices,
+			Reason:         "The affected service must be restored before downstream validation.",
+			ExpectedResult: "The affected service is restored and available.",
+			Status:         model.StepStatusPending,
+		},
+		{
+			StepOrder:      3,
+			Action:         "Verify recovered service health",
+			Description:    "Check the health and availability of the recovered service after recovery.",
+			Target:         affectedServices,
+			Reason:         "Recovery must be confirmed by service health verification.",
+			ExpectedResult: "The recovered service reports a healthy operational state.",
+			Status:         model.StepStatusPending,
+		},
+		{
+			StepOrder:      4,
+			Action:         "Verify Workflow connectivity",
+			Description:    "Confirm that Workflow can communicate with the recovered dependency and perform required operations.",
+			Target:         "workflow",
+			Reason:         "Dependency recovery must be followed by Workflow connectivity verification.",
+			ExpectedResult: "Workflow successfully communicates with the recovered dependency.",
+			Status:         model.StepStatusPending,
+		},
+		{
+			StepOrder:      5,
+			Action:         "Validate incident resolution",
+			Description:    "Run the required validation checks and confirm that the original incident condition is no longer present.",
+			Target:         w.IncidentID,
+			Reason:         "Validation prevents premature incident closure.",
+			ExpectedResult: "All required validation checks pass and the incident is ready for closure.",
+			Status:         model.StepStatusPending,
+		},
+	}
+
+	expectedOutcome := "The affected service is restored, Workflow connectivity is verified, validation checks pass, and the incident is confirmed as resolved."
+
+	summary := fmt.Sprintf(
+		"%s-severity incident affecting %s. The Plan of Action covers impact assessment, recovery, service-health verification, Workflow connectivity verification, and final resolution validation.",
+		severity,
+		joinStrings(affectedServices),
+	)
+
+	return &model.ResolutionReport{
+		WorkflowID:          w.ID,
+		IncidentID:          w.IncidentID,
+		CorrelationID:       w.CorrelationID,
+		WorkflowName:        w.Name,
+		Status:              w.Status,
+		TriggerSource:       w.TriggerSource,
+		ImpactDetails:       impactDetails,
+		RecommendedResponse: recommendedResponse,
+		PlanOfAction:        planOfAction,
+		ExpectedOutcome:     expectedOutcome,
+		Summary:             summary,
+		StartedAt:           w.StartedAt,
+		CompletedAt:         w.CompletedAt,
+	}, nil
+}
+
+func joinStrings(values []string) string {
+	if len(values) == 0 {
+		return "the affected service"
+	}
+
+	result := values[0]
+
+	for i := 1; i < len(values); i++ {
+		result += ", " + values[i]
+	}
+
+	return result
+}
 func (s *workflowService) transition(ctx context.Context, id string, target model.WorkflowStatus, eventType string, payload json.RawMessage) (*model.Workflow, error) {
 	w, err := s.repo.GetByID(ctx, id)
 	if err != nil {

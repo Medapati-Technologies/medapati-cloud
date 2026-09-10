@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"workflow-service/internal/model"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
 )
 
 // WorkflowStepResponse is the public shape of a workflow step.

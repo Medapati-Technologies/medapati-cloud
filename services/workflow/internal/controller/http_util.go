@@ -21,8 +21,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"workflow-service/internal/dto/response"
-	"workflow-service/internal/service"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/dto/response"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/service"
 )
 
 // writeJSON serializes body as JSON with the given status code.

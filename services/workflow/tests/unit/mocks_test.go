@@ -5,8 +5,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"workflow-service/internal/model"
-	"workflow-service/internal/repository"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/repository"
 )
 
 // mockRepository is a minimal in-memory stand-in for

@@ -3,7 +3,7 @@ package unit_test
 import (
 	"testing"
 
-	"workflow-service/internal/model"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
 )
 
 func TestWorkflow_CanTransitionTo(t *testing.T) {

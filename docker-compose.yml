@@ -32,14 +32,25 @@ services:
       context: .
       dockerfile: services/platform/Dockerfile
     ports:
-      - "8080:8080"
+      - "8007:8007"
     environment:
-      - PORT=8080
+      - PORT=8007
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
     depends_on:
       postgres:
         condition: service_healthy
+      nats:
+        condition: service_started
+    networks:
+      - medapati-network
+  impact:
+    build:
+      context: .
+      dockerfile: services/impact/Dockerfile
+    environment:
+      - NATS_URL=nats://nats:4222
+    depends_on:
       nats:
         condition: service_started
     networks:

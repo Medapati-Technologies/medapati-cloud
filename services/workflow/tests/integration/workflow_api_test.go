@@ -28,14 +28,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 
-	"workflow-service/internal/controller"
-	"workflow-service/internal/database"
-	"workflow-service/internal/dto/response"
-	"workflow-service/internal/events/consumer"
-	"workflow-service/internal/events/producer"
-	"workflow-service/internal/repository"
-	"workflow-service/internal/router"
-	"workflow-service/internal/service"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/controller"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/database"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/dto/response"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/events/consumer"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/events/producer"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/repository"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/router"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/service"
 )
 
 type testEnv struct {

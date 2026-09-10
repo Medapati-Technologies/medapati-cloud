@@ -12,7 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"workflow-service/internal/model"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
 )
 
 // ErrNotFound is returned by GetByID (and surfaced by Update/Delete)

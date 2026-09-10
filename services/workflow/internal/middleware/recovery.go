@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"runtime/debug"
 
-	"workflow-service/internal/dto/response"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/dto/response"
 )
 
 // Recovery catches any panic from a handler further down the chain,

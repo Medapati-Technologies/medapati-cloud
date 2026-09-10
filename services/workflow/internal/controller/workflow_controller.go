@@ -4,10 +4,10 @@ import (
 	"net/http"
 	"strconv"
 
-	"workflow-service/internal/dto/request"
-	"workflow-service/internal/dto/response"
-	"workflow-service/internal/repository"
-	"workflow-service/internal/service"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/dto/request"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/dto/response"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/repository"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/service"
 )
 
 // WorkflowController wires HTTP requests to the WorkflowService. It
@@ -229,4 +229,21 @@ func parseIntOrDefault(raw string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+// Report handles GET /api/v1/workflows/{id}/report.
+func (c *WorkflowController) Report(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ID", err.Error())
+		return
+	}
+
+	report, err := c.svc.GenerateResolutionReport(r.Context(), id)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, report)
 }

@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
      "github.com/google/uuid"
-	"workflow-service/internal/model"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
 )
 
 // ListFilter narrows the result set of List. Zero values mean "no

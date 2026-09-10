@@ -8,10 +8,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"workflow-service/internal/dto/request"
-	"workflow-service/internal/model"
-	"workflow-service/internal/repository"
-	"workflow-service/internal/service"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/dto/request"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/repository"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/service"
 )
 
 func newTestService() (service.WorkflowService, *mockRepository, *mockProducer) {

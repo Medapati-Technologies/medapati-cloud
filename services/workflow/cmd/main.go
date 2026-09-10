@@ -3,7 +3,9 @@
 // Every dependency here is constructed once, at startup, and passed
 // down explicitly (constructor injection) -- nothing reaches for a
 // global singleton.
+
 package main
+
 import (
 	"context"
 	"log"
@@ -13,16 +15,16 @@ import (
 	"syscall"
 	"time"
 
-	"workflow-service/config"
-	"workflow-service/internal/controller"
-	"workflow-service/internal/database"
-	"workflow-service/internal/repository"
-	"workflow-service/internal/router"
-	"workflow-service/internal/service"
-	"workflow-service/internal/consumer"
-    "workflow-service/internal/producer"
-
 	"github.com/medapati-cloud/medapati-cloud/pkg/nats"
+
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/config"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/consumer"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/controller"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/database"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/producer"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/repository"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/router"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/service"
 )
 
 func main() {
@@ -30,50 +32,101 @@ func main() {
 	if err != nil {
 		log.Fatalf("workflow-service: config error: %v", err)
 	}
-	log.Printf("workflow-service: starting (environment=%s)", cfg.Environment)
 
-	// Postgres is a hard dependency: if we can't reach it, there is
-	// nothing useful this service can do, so we fail fast rather than
-	// come up in a broken state.
+	log.Printf(
+		"workflow-service: starting (environment=%s)",
+		cfg.Environment,
+	)
+
+	// Connect to PostgreSQL.
 	db, err := database.Connect(cfg)
 	if err != nil {
-		log.Fatalf("workflow-service: database connection failed: %v", err)
+		log.Fatalf(
+			"workflow-service: database connection failed: %v",
+			err,
+		)
 	}
 	defer db.Close()
 
-	migrationCtx, cancelMigrations := context.WithTimeout(context.Background(), 30*time.Second)
-	if err := database.RunMigrations(migrationCtx, db, cfg.MigrationsPath); err != nil {
+	// Run database migrations.
+	migrationCtx, cancelMigrations := context.WithTimeout(
+		context.Background(),
+		30*time.Second,
+	)
+
+	if err := database.RunMigrations(
+		migrationCtx,
+		db,
+		cfg.MigrationsPath,
+	); err != nil {
 		cancelMigrations()
-		log.Fatalf("workflow-service: migrations failed: %v", err)
+
+		log.Fatalf(
+			"workflow-service: migrations failed: %v",
+			err,
+		)
 	}
+
 	cancelMigrations()
+
 	log.Println("workflow-service: migrations up to date")
 
-	// NATS is also treated as a hard startup dependency: a Workflow
-	// Service that can never publish WorkflowStarted would silently
-	// strand Recovery Service downstream, which is worse than failing
-	// loudly here. A deployment that wants "start REST-only, connect
-	// to the bus later" would need to deliberately relax this.
+	// Connect to NATS.
 	natsConn, err := nats.Connect(cfg.NATSURL)
-if err != nil {
-    log.Fatalf("workflow-service: nats connection failed: %v", err)
-}
-defer natsConn.Close()
-	// -- wire the layers: repository -> producer -> service -> consumer/controllers --
-	repo := repository.NewPostgresWorkflowRepository(db)
-	eventProducer := producer.NewNATSProducer(natsConn, cfg.ServiceName)
-	workflowService := service.NewWorkflowService(repo, eventProducer)
-
-	impactConsumer := consumer.NewImpactConsumer(natsConn, workflowService)
-	if err := impactConsumer.Start(); err != nil {
-		log.Fatalf("workflow-service: failed to start event consumer: %v", err)
+	if err != nil {
+		log.Fatalf(
+			"workflow-service: nats connection failed: %v",
+			err,
+		)
 	}
+
+	defer natsConn.Conn.Close()
+
+	// Wire repository -> producer -> service -> consumer/controllers.
+	repo := repository.NewPostgresWorkflowRepository(db)
+
+	eventProducer := producer.NewNATSProducer(
+		natsConn,
+		cfg.ServiceName,
+	)
+
+	workflowService := service.NewWorkflowService(
+		repo,
+		eventProducer,
+	)
+
+	// Start ImpactCalculated consumer.
+	impactConsumer := consumer.NewImpactConsumer(
+		natsConn,
+		workflowService,
+	)
+
+	if err := impactConsumer.Start(); err != nil {
+		log.Fatalf(
+			"workflow-service: failed to start event consumer: %v",
+			err,
+		)
+	}
+
 	defer impactConsumer.Stop()
 
-	workflowController := controller.NewWorkflowController(workflowService)
-	healthController := controller.NewHealthController(db,cfg.ServiceName)
-	handler := router.NewRouter(workflowController, healthController)
+	// Create controllers.
+	workflowController := controller.NewWorkflowController(
+		workflowService,
+	)
 
+	healthController := controller.NewHealthController(
+		db,
+		cfg.ServiceName,
+	)
+
+	// Create HTTP router.
+	handler := router.NewRouter(
+		workflowController,
+		healthController,
+	)
+
+	// Create HTTP server.
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,
 		Handler:      handler,
@@ -82,26 +135,48 @@ defer natsConn.Close()
 		IdleTimeout:  60 * time.Second,
 	}
 
+	// Start HTTP server.
 	go func() {
-		log.Printf("workflow-service: listening on :%s", cfg.Port)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("workflow-service: server error: %v", err)
+		log.Printf(
+			"workflow-service: listening on :%s",
+			cfg.Port,
+		)
+
+		if err := srv.ListenAndServe(); err != nil &&
+			err != http.ErrServerClosed {
+			log.Fatalf(
+				"workflow-service: server error: %v",
+				err,
+			)
 		}
 	}()
 
-	// Graceful shutdown: Docker sends SIGTERM on `docker stop`. Wait
-	// for it, then give in-flight requests a bounded window to finish
-	// before the deferred Close() calls above tear down the NATS
-	// subscription and DB pool out from under them.
+	// Wait for shutdown signal.
 	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+
+	signal.Notify(
+		stop,
+		syscall.SIGINT,
+		syscall.SIGTERM,
+	)
+
 	<-stop
 
 	log.Println("workflow-service: shutdown signal received")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+	// Graceful shutdown.
+	shutdownCtx, cancel := context.WithTimeout(
+		context.Background(),
+		10*time.Second,
+	)
 	defer cancel()
+
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Printf("workflow-service: graceful shutdown error: %v", err)
+		log.Printf(
+			"workflow-service: graceful shutdown error: %v",
+			err,
+		)
 	}
+
 	log.Println("workflow-service: stopped")
 }

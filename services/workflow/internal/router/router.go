@@ -8,8 +8,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"workflow-service/internal/controller"
-	"workflow-service/internal/middleware"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/controller"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/middleware"
 )
 
 // NewRouter builds the full HTTP handler for the Workflow Service.
@@ -35,6 +35,7 @@ func NewRouter(workflowController *controller.WorkflowController, healthControll
 
 		wr.Route("/{id}", func(idr chi.Router) {
 			idr.Get("/", workflowController.Get)
+			idr.Get("/report", workflowController.Report)
 			idr.Put("/", workflowController.Update)
 			idr.Delete("/", workflowController.Delete)
 

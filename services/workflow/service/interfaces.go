@@ -3,9 +3,9 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"workflow-service/internal/dto/request"
-	"workflow-service/internal/model"
-	"workflow-service/internal/repository"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/dto/request"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/repository"
 )
 
 // WorkflowService is the business-logic contract used by both the

@@ -18,7 +18,7 @@ import (
 	// without depending on pgx directly.
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	"workflow-service/config"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/config"
 )
 
 // Connect opens a PostgreSQL connection pool and verifies

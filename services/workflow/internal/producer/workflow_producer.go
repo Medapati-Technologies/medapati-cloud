@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"workflow-service/internal/model"
-	"workflow-service/internal/service"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/service"
 
 	"github.com/medapati-cloud/medapati-cloud/pkg/events"
 	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
