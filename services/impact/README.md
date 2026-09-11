@@ -1,31 +1,46 @@
 # Impact Service
 
+## Overview
+The Impact Service analyzes cloud incidents by identifying affected components, calculating severity, and producing impact assessment results. It is the first service in the incident response pipeline.
+
+## Features
+- Dependency Analysis
+- Impact Assessment
+- Severity Calculation
+- Affected Component Identification
+- PostgreSQL Database Integration
+- Repository Layer
+- NATS Event Consumption
+- NATS Event Publishing
+- TraceID Propagation
+- Event Payload Validation
+
+## APIs
+- GET /health
+- GET /api/v1/impact/{id}
+- POST /api/v1/impact/analyze
+
 ## Project Structure
+- main.go
+- server.go
+- config.go
+- db.go
+- handler/
+- model/
+- severity/
+- dependency/
+- repository/
+- events/
+- schema.sql
+- .env
+- Dockerfile
 
-- `cmd/main.go` - service entrypoint and database initialization
-- `configs/database.go` - PostgreSQL connection logic
-- `configs/schema.sql` - database schema definition
-- `internal/models/impact.go` - impact data model
-- `internal/models/request.go` - API request model
-- `Dockerfile` - container build configuration
+## Configuration
+PORT=8086
+DB_URL=<PostgreSQL connection string>
+NATS_URL=nats://localhost:4222
 
-## How to Run
+## Running the Service
+```bash
+go run ./services/impact
 
-1. Set environment variables:
-   - `DB_HOST`
-   - `DB_PORT`
-   - `DB_USER`
-   - `DB_PASSWORD`
-   - `DB_NAME`
-2. Run the service:
-   ```bash
-   go run cmd/main.go
-   ```
-
-## Required Environment Variables
-
-- `DB_HOST`
-- `DB_PORT`
-- `DB_USER`
-- `DB_PASSWORD`
-- `DB_NAME`

@@ -1,108 +1,51 @@
 package main
 
 import (
-	"context"
-	"database/sql"
-	"fmt"
-	"io"
+	"log"
 	"log/slog"
-	"net/http"
-	"os"
-	"time"
 
-	"github.com/medapati-cloud/medapati-cloud/pkg/database"
 	"github.com/medapati-cloud/medapati-cloud/pkg/nats"
-
-	"impact/config"
-	"impact/internal/handlers"
-	"impact/internal/repository"
-	"impact/internal/routes"
-	"impact/internal/service"
+	impactevents "github.com/medapati-cloud/medapati-cloud/services/impact/events"
+	"github.com/medapati-cloud/medapati-cloud/services/impact/repository"
 )
 
-const dbSchema = "impact_service"
-
 func main() {
-	cfg := config.LoadConfig()
-	if cfg.Port == "" || cfg.DBURL == "" || cfg.NATSURL == "" {
-		slog.Error("missing required environment variables", "PORT", cfg.Port == "", "DB_URL", cfg.DBURL == "", "NATS_URL", cfg.NATSURL == "")
-		os.Exit(1)
-	}
+	cfg := loadConfig()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	slog.Info("Starting Impact Service",
+		"port", cfg.Port,
+		"environment", cfg.Env,
+	)
 
-	if err := ensureSchema(ctx, cfg.DBURL, dbSchema); err != nil {
-		slog.Error("failed to ensure database schema", "error", err)
-		os.Exit(1)
-	}
-
-	db, err := database.Connect(database.Config{
-		DSN:          cfg.DBURL,
-		SchemaName:   dbSchema,
-		MaxOpenConns: 10,
-		MaxIdleConns: 5,
-	})
+	// Connect to PostgreSQL
+	db, err := connectDB(cfg.DBURL)
 	if err != nil {
-		slog.Error("database connection failed", "error", err)
-		os.Exit(1)
+		log.Fatalf("failed to connect to database: %v", err)
 	}
 	defer db.Close()
 
-	if err := applySchema(ctx, db, "schema.sql"); err != nil {
-		slog.Error("failed to apply database migrations", "error", err)
-		os.Exit(1)
-	}
+	slog.Info("Database connected successfully")
 
-	repo := repository.NewRepository(db)
-	impactService := service.NewImpactService(repo)
-	impactHandler := handlers.NewImpactHandler(impactService)
-
-	routes.RegisterRoutes(impactHandler)
-
+	// Connect to NATS
 	natsClient, err := nats.Connect(cfg.NATSURL)
 	if err != nil {
-		slog.Error("failed to connect to NATS", "error", err)
-		os.Exit(1)
+		log.Fatalf("failed to connect to NATS: %v", err)
 	}
 	defer natsClient.Close()
 
-	if err := service.StartIncidentCreatedSubscriber(ctx, natsClient, repo); err != nil {
-		slog.Error("failed to subscribe to incident.created", "error", err)
-		os.Exit(1)
+	slog.Info("NATS connected successfully")
+
+	// Create repository for Impact Service
+	impactRepo := repository.NewImpactRepository(db)
+
+	// Start IncidentCreated subscriber
+	if err := impactevents.StartIncidentSubscriber(natsClient, impactRepo); err != nil {
+		log.Fatalf("failed to start IncidentCreated subscriber: %v", err)
 	}
 
-	slog.Info("Impact Service started", "port", cfg.Port)
+	slog.Info("IncidentCreated subscriber started")
 
-	if err := http.ListenAndServe(":"+cfg.Port, nil); err != nil {
-		slog.Error("server failed", "error", err)
-		os.Exit(1)
-	}
-}
+	// Start Impact Service HTTP server
+	startServer(cfg.Port, db, natsClient)
 
-func ensureSchema(ctx context.Context, dbURL, schema string) error {
-	db, err := sql.Open("postgres", dbURL)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	_, err = db.ExecContext(ctx, fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %q", schema))
-	return err
-}
-
-func applySchema(ctx context.Context, db *sql.DB, path string) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	contents, err := io.ReadAll(file)
-	if err != nil {
-		return err
-	}
-
-	_, err = db.ExecContext(ctx, string(contents))
-	return err
 }
