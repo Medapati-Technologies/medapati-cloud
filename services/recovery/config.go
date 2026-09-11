@@ -1,40 +1,23 @@
 package main
 
-import (
-	"log"
-	"os"
-
-	"github.com/joho/godotenv"
-)
+import "os"
 
 type Config struct {
-	Port     string
-	DBURL    string
-	NATSURL  string
-	Env      string
-	LogLevel string
+	Port    string
+	DBURL   string
+	NATSURL string
 }
 
 func LoadConfig() Config {
-	_ = godotenv.Load("services/recovery/.env", ".env")
-	cfg := Config{
-		Port:     getEnv("PORT", "8088"),
-		DBURL:    getEnv("DB_URL", ""),
-		NATSURL:  getEnv("NATS_URL", "nats://localhost:4222"),
-		Env:      getEnv("ENV", "development"),
-		LogLevel: getEnv("LOG_LEVEL", "info"),
+	port := os.Getenv("PORT")
+
+	if port == "" {
+		port = "8008"
 	}
 
-	if cfg.DBURL == "" {
-		log.Fatal("DB_URL is required but not set")
+	return Config{
+		Port:    port,
+		DBURL:   os.Getenv("DB_URL"),
+		NATSURL: os.Getenv("NATS_URL"),
 	}
-
-	return cfg
-}
-
-func getEnv(key, fallback string) string {
-	if val, ok := os.LookupEnv(key); ok {
-		return val
-	}
-	return fallback
 }

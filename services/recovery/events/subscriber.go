@@ -2,39 +2,65 @@ package events
 
 import (
 	"encoding/json"
-
-	"github.com/nats-io/nats.go"
+	"fmt"
+	"strings"
 
 	sharedevents "github.com/medapati-cloud/medapati-cloud/pkg/events"
-	"github.com/medapati-cloud/medapati-cloud/services/recovery/utils"
+	"github.com/nats-io/nats.go"
 )
 
-func SubscribeToWorkflowEvents(nc *nats.Conn, onWorkflowStarted func(sharedevents.Event)) {
-	sub, err := nc.Subscribe("events.workflow", func(msg *nats.Msg) {
-		utils.InfoLogger.Println("Message arrived on events.workflow")
-		utils.InfoLogger.Println("Raw message:", string(msg.Data))
+const workflowSubject = "events.workflow"
 
-		var evt sharedevents.Event
-		if err := json.Unmarshal(msg.Data, &evt); err != nil {
-			utils.ErrorLogger.Println("Failed to unmarshal event: ", err)
-			return
-		}
+type WorkflowStartedPayload struct {
+	WorkflowID string `json:"workflow_id"`
+	IncidentID string `json:"incident_id"`
+}
 
-		utils.InfoLogger.Println("Parsed EventType is:", evt.EventType)
-
-		if evt.EventType != "WorkflowStarted" {
-			utils.InfoLogger.Println("EventType did not match WorkflowStarted, ignoring")
-			return
-		}
-
-		utils.InfoLogger.Println("Received WorkflowStarted event")
-		onWorkflowStarted(evt)
-	})
-
-	if err != nil {
-		utils.ErrorLogger.Println("FAILED to subscribe to events.workflow: ", err)
-		return
+func DecodeWorkflowStarted(event sharedevents.Event) (WorkflowStartedPayload, error) {
+	if event.EventType != "WorkflowStarted" {
+		return WorkflowStartedPayload{}, fmt.Errorf("unexpected event type %q", event.EventType)
 	}
 
-	utils.InfoLogger.Println("Successfully subscribed to events.workflow, subscription active:", sub.IsValid())
+	payload, err := json.Marshal(event.Payload)
+	if err != nil {
+		return WorkflowStartedPayload{}, fmt.Errorf("marshal WorkflowStarted payload: %w", err)
+	}
+
+	var data WorkflowStartedPayload
+	if err := json.Unmarshal(payload, &data); err != nil {
+		return WorkflowStartedPayload{}, fmt.Errorf("decode WorkflowStarted payload: %w", err)
+	}
+	if strings.TrimSpace(data.WorkflowID) == "" {
+		return WorkflowStartedPayload{}, fmt.Errorf("WorkflowStarted payload is missing workflow_id")
+	}
+	if strings.TrimSpace(data.IncidentID) == "" {
+		return WorkflowStartedPayload{}, fmt.Errorf("WorkflowStarted payload is missing incident_id")
+	}
+	return data, nil
+}
+
+func SubscribeToWorkflowEvents(
+	connection *nats.Conn,
+	onWorkflowStarted func(sharedevents.Event),
+) (*nats.Subscription, error) {
+	subscription, err := connection.Subscribe(workflowSubject, func(message *nats.Msg) {
+		var event sharedevents.Event
+		if err := json.Unmarshal(message.Data, &event); err != nil {
+			return
+		}
+		if _, err := DecodeWorkflowStarted(event); err != nil {
+			return
+		}
+		onWorkflowStarted(event)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("subscribe to %s: %w", workflowSubject, err)
+	}
+	if err := connection.Flush(); err != nil {
+		return nil, fmt.Errorf("activate %s subscription: %w", workflowSubject, err)
+	}
+	if err := connection.LastError(); err != nil {
+		return nil, fmt.Errorf("activate %s subscription: %w", workflowSubject, err)
+	}
+	return subscription, nil
 }

@@ -10,6 +10,9 @@ services:
       POSTGRES_USER: medapati123DB
       POSTGRES_PASSWORD: medapati_cloud
       POSTGRES_DB: medapati_cloud
+    volumes:
+      - ./services/incident/internal/repository/schema.sql:/docker-entrypoint-initdb.d/01-incidents.sql:ro
+      - ./services/recovery/repository/schema.sql:/docker-entrypoint-initdb.d/02-recoveries.sql:ro
     ports:
       - "5432:5432"
     networks:
@@ -46,17 +49,20 @@ services:
       - medapati-network
 
 
-  recovery-service:
+  recovery:
     build:
       context: .
       dockerfile: services/recovery/Dockerfile
     ports:
-      - "8088:8088"
+      - "8008:8008"
     environment:
-      - PORT=8088
+      - PORT=8008
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
     networks:
-      - medapati-network 
+      - medapati-network

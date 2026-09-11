@@ -1,12 +1,31 @@
+# ---------- Build stage ----------
 FROM golang:1.26 AS builder
-WORKDIR /app
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . .
-RUN go build -o recovery-service ./services/recovery
 
-FROM debian:bookworm-slim
 WORKDIR /app
-COPY --from=builder /app/recovery-service .
-EXPOSE 8088
-CMD ["./recovery-service"]
+
+# Copy Go module files
+COPY go.mod go.sum ./
+
+# Download dependencies
+RUN go mod download
+
+# Copy project source
+COPY . .
+
+# Build Recovery Service
+RUN CGO_ENABLED=0 GOOS=linux go build -o recovery ./services/recovery
+
+
+# ---------- Runtime stage ----------
+FROM alpine:3.22
+
+WORKDIR /app
+
+# Copy compiled Recovery Service
+COPY --from=builder /app/recovery .
+
+# Recovery Service port
+EXPOSE 8008
+
+# Start Recovery Service
+CMD ["./recovery"]
