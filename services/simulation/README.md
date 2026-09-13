@@ -1,697 +1,528 @@
-# Simulation Service — Medapati Cloud
+# Simulation Service
 
-Team Alpha — Failure Engineering & Simulation.
+The **Simulation Service** is responsible for creating and executing predefined simulation scenarios. It manages simulation lifecycle, scenario parameters, scheduling, recurring runs, Trace ID generation, and publishing simulation events through **NATS**.
 
-The **Simulation Service** is responsible for creating and executing failure simulations. It provides APIs for managing failure catalogs, simulation profiles, scenario plans, and simulation execution. It also publishes simulation-related events to NATS for consumption by downstream services such as `telemetry-service`.
-
-This document describes the currently implemented functionality, APIs, event communication, persistence, tracing behavior, configuration, and testing.
-
----
-
-## 1. Feature Status
-
-| # | Feature                       | Status          | Description                                                 |
-| - | ----------------------------- | --------------- | ----------------------------------------------------------- |
-| 1 | Simulation Profile Management | **Implemented** | Create, retrieve, update and delete simulation profiles     |
-| 2 | Failure Catalog Management    | **Implemented** | Manage and retrieve available failure types                 |
-| 3 | Failure Scenario Generation   | **Implemented** | Generate scenario plans from profiles and catalog entries   |
-| 4 | Failure Execution Engine      | **Implemented** | Start, execute, list and cancel simulations                 |
-| 5 | Operational Event Generation  | **Implemented** | Generates standardized simulation events                    |
-| 6 | NATS Event Publishing         | **Implemented** | Publishes simulation events to the configured NATS subjects |
-| 7 | PostgreSQL Persistence        | **Implemented** | Stores simulations, profiles and scenario plans             |
-| 8 | Distributed Trace Generation/Propagation | **Implemented** | Generates a Trace ID when absent and preserves one when supplied |
-
----
-
-# 2. Architecture
+The service is located at:
 
 ```text
-                         Simulation Service
-                                |
-                +---------------+---------------+
-                |               |               |
-             Catalog         Profiles        Scenarios
-                |               |               |
-                +---------------+---------------+
-                                |
-                         Simulation Engine
-                                |
-                     +----------+----------+
-                     |                     |
-                 PostgreSQL               NATS
-                     |                     |
-              Persistent Data       Event Publishing
-                                           |
-                                           v
-                                  Downstream Services
-                                  /      |       \
-                           Telemetry  Detection  Correlation
+services/simulation/
 ```
 
-### Project Structure
+---
+
+## 1. Purpose
+
+The Simulation Service provides a controlled way to simulate system scenarios such as:
+
+* CPU spikes
+* Memory pressure
+* Service failures
+* Network-related scenarios
+* Other predefined operational scenarios
+
+The service generates simulation events and publishes the required event through NATS for downstream services such as detection and correlation services.
+
+---
+
+## 2. Service Responsibilities
+
+The Simulation Service is responsible for:
+
+* Managing predefined simulation scenarios
+* Validating simulation parameters
+* Starting simulations
+* Scheduling simulations
+* Supporting recurring simulations
+* Maintaining simulation state
+* Generating Trace IDs
+* Preserving Trace IDs for repeat runs
+* Publishing simulation events through NATS
+* Providing APIs to create, retrieve, list, and cancel simulations
+
+---
+
+## 3. Project Structure
 
 ```text
-main.go                     Application entry point
-
-internal/
-  catalog/                   Failure catalog management
-  taxonomy/                  Failure category and subcategory management
-  profiles/                  Simulation profile management
-  scenario/                  Scenario generation
-  simulator/                 Simulation execution engine
-  storage/                   Memory and PostgreSQL storage
-  models/                    Data and event models
-    handlers/                  HTTP API handlers
-  middleware/                Request ID, Trace ID and logging middleware
-  db/                        Database connection
+services/simulation/
+│
+├── main.go
+├── README.md
+│
+└── internal/
+    │
+    ├── catalog/
+    │   └── ...
+    │
+    ├── models/
+    │   ├── health.go
+    │   ├── ids.go
+    │   ├── profile.go
+    │   ├── scenarioplan.go
+    │   └── simulations.go
+    │
+    ├── simulator/
+    │   ├── manager.go
+    │   ├── publisher.go
+    │   └── ...
+    │
+    └── storage/
+        └── ...
 ```
 
----
-
-# 3. Functional Flow
-
-The primary profile-based simulation flow is:
+The service uses the shared repository packages:
 
 ```text
-Simulation Profile
-        |
-        | POST /scenarios/generate/:profileId
-        v
-   Scenario Plan
-        |
-        | POST /scenarios/:id/execute
-        v
-    Simulation
-        |
-        +-------------------+
-        |                   |
-        v                   v
-   PostgreSQL             NATS
-        |                   |
-        |                   v
-        |            Telemetry Event
-        |                   |
-        |                   v
-        |          Downstream Services
-        |
-        v
- Persistent Simulation Data
+pkg/events
+pkg/nats
 ```
 
-An ad-hoc simulation can also be started directly using:
+These packages provide the common event and NATS functionality used by the service.
+
+---
+
+## 4. Technology Stack
+
+| Component            | Technology                                 |
+| -------------------- | ------------------------------------------ |
+| Programming Language | Go                                         |
+| Messaging            | NATS                                       |
+| API                  | HTTP/REST                                  |
+| Event Format         | JSON                                       |
+| Event Management     | Shared `pkg/events`                        |
+| NATS Connectivity    | Shared `pkg/nats`                          |
+| Storage              | In-memory / service storage implementation |
+
+---
+
+## 5. Simulation Lifecycle
+
+The general simulation flow is:
 
 ```text
-Failure Catalog
-      |
-      | POST /simulate/start/:scenarioId
-      v
-Simulation Engine
-      |
-      +-----------> PostgreSQL
-      |
-      +-----------> NATS
+Client
+  │
+  │ Start Simulation
+  ▼
+Simulation API
+  │
+  ▼
+Validate Scenario
+  │
+  ▼
+Create Simulation
+  │
+  ├── Generate/accept Trace ID
+  │
+  ▼
+Save Simulation
+  │
+  ▼
+Publish Event through NATS
+  │
+  ▼
+Complete Simulation
+  │
+  ▼
+Repeat if configured
 ```
 
 ---
 
-# 4. API
+## 6. Trace ID
 
-## 4.1 Failure Catalog Management
+Every simulation is associated with a Trace ID.
 
-### GET `/catalog`
+If a Trace ID is supplied by the caller, the service uses that Trace ID.
 
-Returns the available failure types.
+If no Trace ID is supplied, the Simulation Service generates a new Trace ID.
 
-### GET `/catalog/:id`
-
-Returns details of a specific failure type.
-
-### GET `/taxonomy`
-
-Returns failure categories and subcategories.
-
----
-
-## 4.2 Simulation Profile Management
-
-### POST `/profiles`
-
-Creates a simulation profile.
-
-A profile can contain:
-
-* Name
-* Catalog ID
-* Description
-* Parameter overrides
-* Repeat count
-* Repeat interval
-* Tags
-
-### GET `/profiles`
-
-Returns all simulation profiles.
-
-### GET `/profiles/:id`
-
-Returns a specific simulation profile.
-
-### PUT `/profiles/:id`
-
-Updates an existing simulation profile.
-
-### DELETE `/profiles/:id`
-
-Deletes a simulation profile.
-
-Parameter overrides are validated against the parameters supported by the referenced catalog entry.
-
----
-
-# 5. Failure Scenario Generation
-
-### POST `/scenarios/generate/:profileId`
-
-Generates a `ScenarioPlan` by combining:
+Example:
 
 ```text
-Simulation Profile
-        +
-Failure Catalog Entry
-        |
-        v
-   Scenario Plan
+trace-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ```
 
-### GET `/scenarios`
+For recurring simulations, the same Trace ID is retained for the repeat runs.
 
-Returns generated scenario plans.
-
-### GET `/scenarios/:id`
-
-Returns a specific scenario plan.
-
-### POST `/scenarios/:id/execute`
-
-Executes the selected scenario plan using the Simulation Execution Engine.
+This allows downstream services to identify events belonging to the same simulation flow.
 
 ---
 
-# 6. Simulation Execution
+## 7. Team Bravo Event Payload
 
-### POST `/simulate/start/:scenarioId`
+The Simulation Service publishes the required Team Bravo event payload through NATS.
 
-Starts an ad-hoc simulation.
-
-Optional request parameters include:
-
-```json
-{
-  "params": {
-    "targetPercent": 70
-  },
-  "scheduledFor": "2026-09-12T20:00:00Z",
-  "repeatCount": 1,
-  "repeatIntervalMs": 1000
-}
-```
-
-### GET `/simulate`
-
-Returns the list of simulations.
-
-### GET `/simulation/:id`
-
-Returns details of a specific simulation.
-
-### POST `/simulation/:id/cancel`
-
-Cancels a running or scheduled simulation.
-
----
-
-# 7. Health API
-
-### GET `/health`
-
-Returns the health status of the service.
-
-Example response:
-
-```json
-{
-  "status": "ok"
-}
-```
-
-HTTP status:
-
-```text
-200 OK
-```
-
----
-
-# 8. NATS Event Communication
-
-The Simulation Service publishes **one NATS event per simulation run** for Team Bravo's Telemetry Service.
-
-### NATS Subject
-
-```text
-telemetry.generated
-```
-
-This matches the subject currently consumed by Team Bravo's Telemetry Service.
-
-### Published Event Structure
-
-The event uses a small canonical envelope. The `payload` is the exact `Health` structure required by Team Bravo:
-
-```json
-{
-  "eventId": "evt-<uuid>",
-  "eventType": "TelemetryGenerated",
-  "timestamp": "2026-09-13T10:30:00Z",
-  "source": "simulation-service",
-  "traceId": "trace-<uuid>",
-  "payload": {
-    "status": "",
-    "service": "High CPU",
-    "version": ""
-  }
-}
-```
-
-The payload model is:
+The payload is represented by:
 
 ```go
 type Health struct {
     Status  string `json:"status"`
     Service string `json:"service"`
     Version string `json:"version"`
+    TraceID string `json:"traceId"`
 }
 ```
 
 ### Field Mapping
 
-| Health field | Simulation Service value |
-|---|---|
-| `status` | `""` (blank) |
-| `service` | `ScenarioName` |
-| `version` | `""` (blank) |
+| Field     | Value                          |
+| --------- | ------------------------------ |
+| `status`  | Empty string                   |
+| `service` | `ScenarioName`                 |
+| `version` | Empty string                   |
+| `traceId` | Generated or supplied Trace ID |
 
-`ScenarioName` is **not renamed** anywhere in the Simulation Service. It is mapped to `Health.Service` only while constructing the outgoing event.
+Example:
 
-### Event Publishing Rule
-
-The Simulation Service no longer publishes the old `failure.simulated` event or the previous large `TelemetryGeneratedPayload`. Only the Bravo-compatible event above is published through NATS.
-
-```text
-Simulation
-    |
-    | ScenarioName
-    v
-Health payload
-    |
-    | status = ""
-    | service = ScenarioName
-    | version = ""
-    v
-Canonical Event Envelope
-    |
-    | traceId = generated/preserved Trace ID
-    v
-telemetry.generated
-    |
-    v
-Team Bravo Telemetry Service
+```json
+{
+  "status": "",
+  "service": "CPU Spike",
+  "version": "",
+  "traceId": "trace-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+}
 ```
 
-> **Integration note:** Team Bravo's subscriber must deserialize the incoming event's `payload` as the `Health` contract shown above. The Simulation Service does not generate CPU, memory, latency, or other metric values; Team Bravo generates those metrics using its existing telemetry data/database.
+`ScenarioName` remains unchanged in the Simulation model. It is mapped to the `service` field only when constructing the Team Bravo payload.
 
 ---
 
-# 9. Trace ID Handling
+## 8. NATS Integration
 
-## Current Design
+The Simulation Service uses the shared NATS package from:
 
-**Simulation Service generates a Trace ID when the incoming request does not provide one.** If a caller already provides `X-Trace-Id`, that value is preserved. The resulting Trace ID is placed on the published NATS event envelope.
+```text
+pkg/nats
+```
 
-### Behavior
+Events are created using the shared event package:
 
-| Incoming `X-Trace-Id` | Simulation Service Behavior |
-|---|---|
-| Present | Preserve the supplied Trace ID |
-| Not present | Generate a new `trace-<UUID>` Trace ID |
-| Simulation repeats | Reuse the same Trace ID for the simulation lifecycle |
+```text
+pkg/events
+```
 
-### Trace ID Generation
+The Simulation Service publishes the required Team Bravo telemetry event to NATS.
 
-The service uses the UUID package to generate a unique Trace ID:
+### Event Flow
 
-```go
-func NewTraceID() string {
-    return TraceIDPrefix + uuid.New().String()
+```text
+Simulation Service
+        │
+        │ Create Health payload
+        ▼
+   Event Envelope
+        │
+        │ Trace ID
+        ▼
+       NATS
+        │
+        │ telemetry event
+        ▼
+ Downstream Services
+```
+
+The NATS connection configuration is provided through the service configuration/environment used by the repository.
+
+---
+
+## 9. Event Payload Structure
+
+The event contains the simulation event information and the Team Bravo Health payload.
+
+Conceptually:
+
+```json
+{
+  "eventId": "evt-...",
+  "eventType": "TelemetryGenerated",
+  "timestamp": "2026-09-13T00:00:00Z",
+  "source": "simulation-service",
+  "traceId": "trace-...",
+  "payload": {
+    "status": "",
+    "service": "ScenarioName",
+    "version": "",
+    "traceId": "trace-..."
+  }
 }
+```
+
+The exact event envelope is provided by the shared:
+
+```text
+pkg/events
+```
+
+package.
+
+---
+
+## 10. APIs
+
+The Simulation Service exposes HTTP APIs for managing simulations.
+
+Typical operations include:
+
+### Start Simulation
+
+```http
+POST /simulations
+```
+
+Starts a simulation for a selected scenario.
+
+### Get Simulation
+
+```http
+GET /simulations/{id}
+```
+
+Returns details of a specific simulation.
+
+### List Simulations
+
+```http
+GET /simulations
+```
+
+Returns available simulations.
+
+### Cancel Simulation
+
+```http
+POST /simulations/{id}/cancel
+```
+
+Cancels a running or scheduled simulation.
+
+The exact routes should be verified against the handlers registered in `main.go`.
+
+---
+
+## 11. Scheduling
+
+A simulation can be started immediately or scheduled for a future time.
+
+For scheduled simulations:
+
+```text
+Scheduled
+    │
+    ▼
+Wait until scheduled time
+    │
+    ▼
+Running
+    │
+    ▼
+Publish NATS Event
+    │
+    ▼
+Completed
+```
+
+---
+
+## 12. Recurring Simulations
+
+The service supports repeated simulation runs using:
+
+```text
+RepeatCount
+RepeatInterval
 ```
 
 Example:
 
 ```text
-trace-7d4f3c5e-8a22-4f4b-9f0c-3d7b6c1a2e11
+Run 1
+  ↓
+Wait RepeatInterval
+  ↓
+Run 2
+  ↓
+Wait RepeatInterval
+  ↓
+Run 3
 ```
 
-### Trace Flow
+The Trace ID is retained across repeat runs so that downstream services can associate the events with the same simulation execution flow.
+
+---
+
+## 13. Simulation States
+
+A simulation can have states such as:
 
 ```text
-HTTP Request
-     |
-     | X-Trace-Id (optional)
-     v
-Simulation Service
-     |
-     +--> supplied Trace ID -> preserve
-     |
-     +--> no Trace ID -> generate trace-<UUID>
-     |
-     v
-Simulation.TraceID
-     |
-     v
-NATS Event.traceId
-     |
-     v
-Team Bravo / downstream services
+SCHEDULED
+RUNNING
+COMPLETED
+CANCELLED
 ```
 
-The Trace ID is **not duplicated inside the Health payload**. The Health payload remains exactly:
+The state changes according to the simulation lifecycle.
+
+---
+
+## 14. Error Handling
+
+The service validates:
+
+* Scenario existence
+* Simulation parameters
+* Scheduling time
+* Simulation state
+* Storage operations
+* NATS publishing operations
+
+Errors are logged and returned appropriately by the service.
+
+---
+
+## 15. Running the Service
+
+From the repository root:
+
+```bash
+go run ./services/simulation/main.go
+```
+
+If the service is configured to use repository-level packages, ensure the repository dependencies are available.
+
+Before starting the service, ensure the required NATS server/configuration is available.
+
+---
+
+## 16. NATS Verification
+
+After starting the Simulation Service:
+
+1. Start the NATS server.
+2. Start the Simulation Service.
+3. Create a simulation.
+4. Observe the service logs.
+5. Verify that the telemetry event is published.
+6. Verify that the payload contains:
 
 ```json
 {
   "status": "",
   "service": "<ScenarioName>",
   "version": "",
-  "traceId": "trace-<UUID>"
+  "traceId": "<trace-id>"
 }
 ```
 
-### Example Without Incoming Trace ID
-
-```bash
-curl -X POST http://localhost:8001/simulate/start/high-cpu \
-  -H "Content-Type: application/json" \
-  -d '{"params":{"targetPercent":70}}'
-```
-
-The Simulation Service generates a Trace ID such as:
-
-```text
-trace-7d4f3c5e-8a22-4f4b-9f0c-3d7b6c1a2e11
-```
-
-and publishes it on the event envelope.
-
-### Example With Incoming Trace ID
-
-```bash
-curl -X POST http://localhost:8001/simulate/start/high-cpu \
-  -H "X-Trace-Id: trace-existing-123" \
-  -H "Content-Type: application/json" \
-  -d '{"params":{"targetPercent":70}}'
-```
-
-The published event keeps:
-
-```text
-traceId = trace-existing-123
-```
+7. Verify that the downstream subscriber receives the event.
 
 ---
 
-# 10. Correlation ID Handling
+## 17. Important Implementation Notes
 
-The Simulation Service does **not generate Correlation IDs**.
+### ScenarioName
 
-Correlation ID creation is handled by the **Correlation Service** when events/detections are grouped into an incident.
+The existing field:
 
-Therefore, events published by the Simulation Service use:
+```go
+ScenarioName
+```
+
+must not be renamed.
+
+It is mapped to the Team Bravo `service` field:
+
+```go
+Service: sim.ScenarioName
+```
+
+### Status
+
+The Team Bravo requirement specifies no value for status:
+
+```go
+Status: ""
+```
+
+### Version
+
+The Team Bravo requirement specifies no value for version:
+
+```go
+Version: ""
+```
+
+### Trace ID
+
+The Simulation Service generates a Trace ID when one is not provided and includes it in the Health payload.
+
+---
+
+## 18. Dependencies
+
+The Simulation Service relies on shared repository packages:
 
 ```text
-CorrelationID = ""
+pkg/events
+pkg/nats
 ```
 
-The distinction is:
+These packages should not be duplicated or modified inside the Simulation Service.
+
+The service should use the existing repository-level event and NATS implementations.
+
+---
+
+## 19. Integration Readiness
+
+The Simulation Service is designed to integrate with downstream services through NATS.
+
+The integration flow is:
 
 ```text
-Trace ID
-    |
-    +--> Propagated by Simulation Service
-    +--> Represents distributed request/operation flow
-
-Correlation ID
-    |
-    +--> Generated by Correlation Service
-    +--> Represents incident/correlation grouping
+Simulation
+    │
+    │ NATS Event
+    ▼
+Detection Service
+    │
+    │ Detection Event
+    ▼
+Correlation Service
+    │
+    ▼
+Correlation / Dashboard
 ```
+
+The Trace ID allows events from the same simulation flow to be correlated across services.
 
 ---
 
-# 11. Request ID vs Trace ID
+## 20. Summary
 
-The service uses different identifiers for different purposes.
+The Simulation Service provides:
 
-| ID | Purpose | Generated By |
-|---|---|---|
-| Request ID | Identifies an individual HTTP request | Request middleware |
-| Trace ID | Tracks an operation across multiple services | Simulation Service when absent; otherwise preserved from caller |
-| Simulation ID | Identifies a simulation | Simulation Service |
-| Event ID | Identifies a published event | Simulation Service |
-| Correlation ID | Identifies an incident/correlation group | Correlation Service |
-
-Trace ID and Correlation ID have different responsibilities. Simulation Service owns the Trace ID for the simulation event when no upstream Trace ID exists; Correlation Service owns Correlation ID generation.
-
----
-
-# 12. Persistence
-
-The service supports two storage implementations:
-
-```text
-Storage Interface
-       |
-       +-------------------+
-       |                   |
-       v                   v
- MemoryStore         PostgresStore
-```
-
-PostgreSQL is the default storage backend.
-
-The service maintains data for:
-
-* Simulations
-* Simulation Profiles
-* Scenario Plans
-
-The `simulations` table also stores the Trace ID associated with the simulation, whether it was supplied by the caller or generated by Simulation Service.
-
-Example:
-
-```text
-simulations
---------------------------------
-id
-scenario_id
-status
-trace_id
-created_at
-updated_at
-...
-```
-
-If no Trace ID is supplied by the caller, Simulation Service generates one and stores it in `trace_id`.
-
----
-
-# 13. Environment Variables
-
-| Variable          | Default            | Description                  |
-| ----------------- | ------------------ | ---------------------------- |
-| `PORT`            | `8001`             | HTTP server port             |
-| `DB_URL`          | —                  | PostgreSQL connection string |
-| `DB_HOST`         | `postgres`         | PostgreSQL host              |
-| `DB_PORT`         | `5432`             | PostgreSQL port              |
-| `DB_USER`         | `medapati`         | PostgreSQL user              |
-| `DB_PASSWORD`     | `secret`           | PostgreSQL password          |
-| `DB_NAME`         | `medapati_cloud`   | Database name                |
-| `NATS_URL`        | `nats://nats:4222` | NATS server URL              |
-| `ENV`             | `development`      | Application environment      |
-| `LOG_LEVEL`       | `info`             | Logging level                |
-| `STORAGE_BACKEND` | `postgres`         | `postgres` or `memory`       |
-
----
-
-# 14. Running the Service
-
-## Using Docker Compose
-
-```bash
-docker compose up --build
-```
-
-The service starts on:
-
-```text
-http://localhost:8001
-```
-
-Health check:
-
-```bash
-curl http://localhost:8001/health
-```
-
-Expected response:
-
-```json
-{
-  "status": "ok"
-}
-```
-
----
-
-## Running Locally
-
-For local execution using the in-memory storage backend:
-
-```bash
-STORAGE_BACKEND=memory \
-NATS_URL=nats://localhost:4222 \
-go run ./cmd
-```
-
----
-
-# 15. Testing
-
-Run the complete test suite using:
-
-```bash
-go test ./...
-```
-
-Tests cover:
-
-* Failure catalog
-* Catalog lookup
+* Scenario-based simulation
 * Parameter validation
-* Simulation execution
-* Simulation cancellation
-* Simulation listing
-* Simulation retrieval
-* Event publishing
-* Simulation profile CRUD
-* Profile validation
-* Scenario generation
-* HTTP handlers
-* Health endpoint
-* Profile → Scenario → Execution flow
+* Simulation lifecycle management
+* Scheduling
+* Recurring execution
+* Trace ID generation
+* Trace ID propagation
+* Team Bravo-compatible Health payload
+* NATS event publishing
+* Integration with shared repository event and NATS packages
 
-The test suite can use the in-memory storage implementation and fake NATS publisher, so a running PostgreSQL or NATS instance is not required for the unit/service tests.
-
----
-
-# 16. Service Responsibilities
-
-The Simulation Service is responsible for:
-
-1. Managing failure catalog information.
-2. Managing simulation profiles.
-3. Generating scenario plans.
-4. Executing failure simulations.
-5. Managing simulation lifecycle.
-6. Persisting simulation information.
-7. Publishing standardized events through NATS.
-8. Generating a Trace ID when the caller does not provide one, and propagating the resulting Trace ID in the NATS event.
-9. Providing service health information.
-
-The Simulation Service is **not responsible for**:
-
-* Generating Correlation IDs.
-* Determining incident correlations.
-* Assigning detections to incidents.
-
-These responsibilities belong to the appropriate upstream/downstream services.
-
----
-
-# 17. Design Summary
-
-The current design is optimized for the Alpha → Bravo integration:
+The service is located under:
 
 ```text
-                 Simulation Service (Alpha)
-                          |
-                          | execute scenario
-                          v
-                    Simulation
-                          |
-                          | ScenarioName
-                          v
-                 Health payload
-              +-------------------+
-              | status:  ""       |
-              | service: ScenarioName |
-              | version: ""       |
-              +-------------------+
-                          |
-                          | Event.traceId
-                          v
-                    NATS
-               telemetry.generated
-                          |
-                          v
-              Telemetry Service (Bravo)
-                          |
-                          | generate metrics
-                          v
-                   Existing DB
-                          |
-                          v
-             Detection / Correlation
+services/simulation/
 ```
 
-### Key Points
+and uses the shared repository infrastructure under:
 
-* **One NATS event is published per simulation run.**
-* The event is published on **`telemetry.generated`**, the subject currently consumed by Team Bravo.
-* The event payload is the required `Health` structure.
-* **`status` is blank (`""`).**
-* **`service` is populated from `ScenarioName`.**
-* **`version` is blank (`""`).**
-* Simulation Service does **not** generate CPU, memory, latency, or other metric values; Team Bravo generates those metrics using its existing telemetry database/data.
-* Simulation Service generates a **`trace-<UUID>` Trace ID when no incoming Trace ID is provided** and places it on the event envelope.
-* If an incoming `X-Trace-Id` exists, it is preserved.
-* Simulation Service does **not** generate Correlation IDs.
-* The old `failure.simulated` event and old large telemetry payload are no longer published.
-
-This keeps the Alpha output small and stable while allowing Bravo to use its existing metric data generation and database for the downstream telemetry pipeline.
-
-
-### Trace ID in Health Payload
-
-The generated or supplied Trace ID is also included in the Health payload
-as `traceId`, in addition to the event envelope.
-
-Example:
-
-```json
-{
-  "status": "",
-  "service": "high-cpu",
-  "version": "",
-  "traceId": "trace-<UUID>"
-}
+```text
+pkg/events
+pkg/nats
 ```
