@@ -1,0 +1,3 @@
+running multiple test cases at once
+@("high-memory","service-down","slow-query","exception-storm") | ForEach-Object { Invoke-WebRequest -Uri "http://localhost:8080/simulate/start/$_" -Method POST -Headers @{"Content-Type"="application/json"} -Body '{"params":{"durationMs":100}}' | Select-Object -ExpandProperty Content }   
+                               

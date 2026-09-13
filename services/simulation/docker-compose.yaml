@@ -1,0 +1,73 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: simulation-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: medapati
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: medapati_cloud
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U medapati -d medapati_cloud" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  nats:
+    image: nats:latest
+    container_name: simulation-nats
+    restart: unless-stopped
+
+    command: -c /etc/nats/nats-server.conf
+
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+
+    volumes:
+      - ./nats-server.conf:/etc/nats/nats-server.conf
+
+  simulation-service:
+    build: .
+    container_name: simulation-service
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+    environment:
+      # Port allocation per the Integration Team (see .env — PORT=8001).
+      PORT: ${PORT}
+
+      # Granular DB_* vars are used here; DB_URL is also supported by
+      # internal/config if you'd rather set one connection string instead.
+      DB_HOST: ${DB_HOST:-postgres}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USER: ${DB_USER:-medapati}
+      DB_PASSWORD: ${DB_PASSWORD:-secret}
+      DB_NAME: ${DB_NAME:-medapati_cloud}
+
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+
+      ENV: ${ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+
+      # postgres (default) | memory — see internal/config
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-postgres}
+
+    ports:
+      - "${PORT}:${PORT}"
+
+volumes:
+  postgres_data:
