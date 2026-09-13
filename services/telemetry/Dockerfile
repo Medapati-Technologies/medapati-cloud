@@ -20,7 +20,7 @@ FROM alpine:latest
 WORKDIR /app
 
 COPY --from=builder /app/services/telemetry/telemetry-service .
-COPY --from=builder /app/services/telemetry/events.json .
+
 
 EXPOSE 8002
 

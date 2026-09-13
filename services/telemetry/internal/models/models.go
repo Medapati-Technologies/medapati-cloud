@@ -26,8 +26,6 @@ type Payload struct {
 	ServiceStatus string  `json:"ServiceStatus"`
 }
 
-
-
 type Log struct {
 	TraceID     string
 	ID          int
@@ -51,9 +49,19 @@ type Telemetry struct {
 	Timestamp     time.Time
 }
 type CharlieTelemetry struct {
-    CPUUsage     float64 `json:"cpuUsage"`
-    MemoryUsage  float64 `json:"memoryUsage"`
-    ErrorRate    float64 `json:"errorRate"`
-    ResponseTime float64 `json:"responseTime"`
-    Service      string  `json:"service"`
+	CPUUsage     float64 `json:"cpuUsage"`
+	MemoryUsage  float64 `json:"memoryUsage"`
+	ErrorRate    float64 `json:"errorRate"`
+	ResponseTime float64 `json:"responseTime"`
+	Service      string  `json:"service"`
+}
+type SourceTelemetry struct {
+	ID            int
+	Service       string
+	CPUUsage      float64
+	MemoryUsage   float64
+	ResponseTime  float64
+	ErrorCount    int
+	ServiceStatus string
+	FailureType   string
 }
