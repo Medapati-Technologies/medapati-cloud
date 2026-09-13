@@ -16,6 +16,6 @@ WORKDIR /app
 
 COPY --from=builder /app/correlation .
 
-EXPOSE 8084
+EXPOSE 8004
 
 CMD ["./correlation"]

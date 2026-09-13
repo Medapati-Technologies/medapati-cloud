@@ -1,10 +1,10 @@
-CREATE TABLE IF NOT EXISTS correlations (
+CREATE TABLE correlations (
     correlation_id VARCHAR(64) PRIMARY KEY,
-    trace_id       VARCHAR(64) NOT NULL,
-    rule_name      VARCHAR(128),
-    reason         TEXT,
-    created_at     TIMESTAMPTZ NOT NULL,
-    updated_at     TIMESTAMPTZ NOT NULL
+    trace_id VARCHAR(64) NOT NULL,
+    rule_name VARCHAR(128),
+    category VARCHAR(128) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS correlation_detections (

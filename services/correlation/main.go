@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/joho/godotenv"
+
 	_ "github.com/lib/pq"
 
 	"github.com/medapati-cloud/medapati-cloud/services/correlation/events"
@@ -15,8 +17,11 @@ import (
 
 func main() {
 	log.Println("Starting Correlation Service...")
+	if err := godotenv.Load(); err != nil {
+		log.Println(".env file not found, using system environment variables")
+	}
 
-	port := getEnv("PORT", "8084")
+	port := getEnv("PORT", "8004")
 	dbURL := getEnv("DATABASE_URL", "postgres://medapati123DB:medapati_cloud@localhost:5432/medapati_cloud?sslmode=disable")
 
 	db, err := sql.Open("postgres", dbURL)
