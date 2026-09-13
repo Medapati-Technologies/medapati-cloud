@@ -62,5 +62,16 @@ func RegisterRoutes(
 		telemetryAPI.GetTelemetryByTime,
 	)
 
+	// GET /logs
+	mux.HandleFunc(
+		"GET /logs",
+		telemetryAPI.GetAllLogs,
+	)
+	// GET /invalid_telemetry
+	mux.HandleFunc(
+		"GET /invalid_telemetry",
+		telemetryAPI.GetAllInvalidTelemetry,
+	)
+
 	return mux
 }

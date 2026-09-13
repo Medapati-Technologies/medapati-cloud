@@ -79,6 +79,116 @@ func (r *TelemetryRepository) InsertLog(log models.Log) error {
 	return err
 }
 
+
+
+
+
+// GetAllLogs retrieves all log records.
+func (r *TelemetryRepository) GetAllLogs() ([]models.Log, error) {
+	query := `
+		SELECT id, service_name, log_level, message,
+		       failure_type, event_time, "TraceID"
+		FROM telemetry_service.logs
+		ORDER BY event_time DESC
+	`
+
+	rows, err := r.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var logs []models.Log
+
+	for rows.Next() {
+		var log models.Log
+
+		err := rows.Scan(
+			&log.ID,
+			&log.ServiceName,
+			&log.LogLevel,
+			&log.Message,
+			&log.FailureType,
+			&log.EventTime,
+			&log.TraceID,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		logs = append(logs, log)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return logs, nil
+}
+// GetAllInvalidTelemetry retrieves all invalid telemetry records.
+func (r *TelemetryRepository) GetAllInvalidTelemetry() ([]models.TelemetryEvent, error) {
+	query := `
+		SELECT
+			"TraceID",
+			"EventID",
+			"EventType",
+			"Source",
+			"CorrelationID",
+			"Timestamp",
+			"FailureType",
+			"Service",
+			"CPUUsage",
+			"MemoryUsage",
+			"ResponseTime",
+			"ErrorCount",
+			"ServiceStatus"
+		FROM telemetry_service.invalid_telemetry
+		ORDER BY "Timestamp" DESC
+	`
+
+	rows, err := r.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var events []models.TelemetryEvent
+
+	for rows.Next() {
+		var event models.TelemetryEvent
+
+		err := rows.Scan(
+			&event.TraceID,
+			&event.EventID,
+			&event.EventType,
+			&event.Source,
+			&event.CorrelationID,
+			&event.Timestamp,
+			&event.Payload.FailureType,
+			&event.Payload.Service,
+			&event.Payload.CPUUsage,
+			&event.Payload.MemoryUsage,
+			&event.Payload.ResponseTime,
+			&event.Payload.ErrorCount,
+			&event.Payload.ServiceStatus,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		events = append(events, event)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return events, nil
+}
+
+
+
 // GetAllTelemetry retrieves all telemetry records.
 func (r *TelemetryRepository) GetAllTelemetry() ([]models.TelemetryEvent, error) {
 	query := `SELECT "TraceID", "EventID", "EventType", "Source", "CorrelationID", "Timestamp",

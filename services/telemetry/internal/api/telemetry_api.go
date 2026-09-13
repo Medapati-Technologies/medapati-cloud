@@ -129,3 +129,50 @@ func (api *TelemetryAPI) GetTelemetryByTime(
 		eventsList,
 	)
 }
+
+// GetAllLogs retrieves all logs.
+// GetAllLogs retrieves all logs.
+func (api *TelemetryAPI) GetAllLogs(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	logs, err := api.repo.GetAllLogs()
+	if err != nil {
+		pkghttp.Error(
+			w,
+			http.StatusInternalServerError,
+			"Failed to fetch logs",
+		)
+		return
+	}
+
+	pkghttp.JSON(
+		w,
+		http.StatusOK,
+		"logs fetched",
+		logs,
+	)
+}
+
+// GetAllInvalidTelemetry retrieves all invalid telemetry records.
+func (api *TelemetryAPI) GetAllInvalidTelemetry(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	events, err := api.repo.GetAllInvalidTelemetry()
+	if err != nil {
+		pkghttp.Error(
+			w,
+			http.StatusInternalServerError,
+			"Failed to fetch invalid telemetry",
+		)
+		return
+	}
+
+	pkghttp.JSON(
+		w,
+		http.StatusOK,
+		"invalid telemetry fetched",
+		events,
+	)
+}
