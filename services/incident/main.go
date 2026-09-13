@@ -10,11 +10,14 @@ import (
 )
 
 func main() {
-	// 1. Initialize Engine and Handlers
+	// 1. Load Configuration from .env
+	cfg := LoadConfig()
+
+	// 2. Initialize Engine and Handlers
 	eng := engine.NewIncidentEngine()
 	handler := handlers.NewHandler(eng)
 
-	// 2. Setup Router
+	// 3. Setup Router
 	mux := http.NewServeMux()
 
 	// Health Check
@@ -47,8 +50,8 @@ func main() {
 		}
 	})
 
-	// 3. Start Server
-	port := "8002"
-	fmt.Printf("🚀 Incident Service starting on port %s\n", port)
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+	// 4. Start Server using the PORT from config
+	addr := fmt.Sprintf(":%s", cfg.Port)
+	fmt.Printf("🚀 Incident Service starting on port %s\n", cfg.Port)
+	log.Fatal(http.ListenAndServe(addr, mux))
 }
