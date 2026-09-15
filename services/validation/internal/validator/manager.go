@@ -3,68 +3,61 @@ package validator
 import (
 	"encoding/json"
 	"log"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
-	natslib "github.com/nats-io/nats.go"
 
-	"medapati-cloud/internal/models"
-	"medapati-cloud/internal/storage"
-	sharedevents "medapati-cloud/pkg/events"
+	sharedevents "github.com/medapati-cloud/medapati-cloud/pkg/events"
+	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
+
+	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/models"
+	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/storage"
 )
 
 type Manager struct {
 	store storage.Storage
-	nc    *natslib.Conn
+	nc    *sharednats.Client
+
+	// healthURLs maps a service name to its /health URL, from VALIDATION_HEALTH_URLS.
+	healthURLs map[string]string
+
+	// probe performs one health request; swappable so tests can drive failures.
+	probe func(url string) error
 }
 
-func NewManager(store storage.Storage, nc *natslib.Conn) *Manager {
+func NewManager(store storage.Storage, nc *sharednats.Client) *Manager {
+	client := &http.Client{Timeout: healthProbeTimeout}
 	return &Manager{
-		store: store,
-		nc:    nc,
+		store:      store,
+		nc:         nc,
+		healthURLs: healthURLsFromEnv(),
+		probe: func(url string) error {
+			return probeHealth(client, url)
+		},
 	}
 }
 
-// Subscribe wires up this service's event consumer: RecoveryStarted /
-// RecoveryCompleted on the "events.recovery" subject (see the shared
-// keywords/contracts reference, sections 2/3).
-func (m *Manager) Subscribe() (*natslib.Subscription, error) {
-	return m.nc.Subscribe(models.RecoverySubject, m.handleRecoveryEvent)
+// Subscribe consumes RecoveryStarted / RecoveryCompleted from recovery-service.
+func (m *Manager) Subscribe() error {
+	return m.nc.Subscribe(sharedevents.SubjectRecoveryCompleted, m.handleRecoveryEvent)
 }
 
-// wireEvent mirrors the wire shape of the shared pkg/events.Event struct
-// (identical field names, no json tags — see that file) but decodes
-// Payload as raw bytes so it can be unmarshaled into a concrete payload
-// type once we know the EventType.
-type wireEvent struct {
-	EventID       string
-	EventType     string
-	Source        string
-	CorrelationID string
-	Timestamp     time.Time
-	Payload       json.RawMessage
-}
-
-func (m *Manager) handleRecoveryEvent(msg *natslib.Msg) {
-	var evt wireEvent
-	if err := json.Unmarshal(msg.Data, &evt); err != nil {
-		log.Println("❌ Failed to decode event on", models.RecoverySubject, ":", err)
-		return
-	}
-
+func (m *Manager) handleRecoveryEvent(evt sharedevents.Event) {
 	switch evt.EventType {
-	case models.RecoveryStartedEventType:
+	case sharedevents.EventTypeRecoveryStarted:
 		log.Println("ℹ️ Recovery started, awaiting completion before validating:", evt.CorrelationID)
 		return
 
-	case models.RecoveryCompletedEventType:
+	case sharedevents.EventTypeRecoveryCompleted:
 		var payload models.RecoveryPayload
 		if err := json.Unmarshal(evt.Payload, &payload); err != nil {
 			log.Println("❌ Failed to decode RecoveryCompleted payload:", err)
 			return
 		}
 
-		if _, err := m.RunValidation(payload, evt.CorrelationID); err != nil {
+		// TraceID passes through unchanged; this service never mints one.
+		if _, err := m.RunValidation(payload, evt.TraceID, evt.CorrelationID); err != nil {
 			log.Println("❌ Validation run failed for recovery", payload.RecoveryID, ":", err)
 		}
 
@@ -73,21 +66,22 @@ func (m *Manager) handleRecoveryEvent(msg *natslib.Msg) {
 	}
 }
 
-// RunValidation executes the check suite for a recovery, persists the
-// result, and publishes ValidationCompleted. correlationID should be
-// propagated from the triggering event so Replay can link the chain;
-// pass "" to have one generated (e.g. for manually-triggered validations).
-func (m *Manager) RunValidation(payload models.RecoveryPayload, correlationID string) (*models.Validation, error) {
+// RunValidation runs the check suite, persists the result, and publishes the verdict.
+func (m *Manager) RunValidation(payload models.RecoveryPayload, traceID, correlationID string) (*models.Validation, error) {
 
-	checks := runChecks(payload)
+	checks := m.runChecks(payload)
 
-	status := models.StatusPassed
-	message := "all validation checks passed"
-	for _, c := range checks {
-		if !c.Passed {
-			status = models.StatusFailed
-			message = "one or more validation checks failed"
-			break
+	// EvaluateValidation is the intended evaluator; telemetry is not integrated yet.
+	status := VerifyRecoveryOutcome(checks)
+
+	message := "all validation checks passed (health only; telemetry not yet integrated)"
+	if status == models.StatusFailed {
+		message = "one or more validation checks failed"
+		for _, c := range checks {
+			if !c.Passed {
+				message = c.Message
+				break
+			}
 		}
 	}
 
@@ -108,32 +102,23 @@ func (m *Manager) RunValidation(payload models.RecoveryPayload, correlationID st
 		return nil, err
 	}
 
-	m.publishValidationCompleted(validation, correlationID)
+	m.publishValidationCompleted(validation, traceID, correlationID)
 
 	return validation, nil
 }
 
-// runChecks executes the configured check suite.
-//
-// NOTE: intentionally minimal for the foundational implementation — it
-// exists so the service has a real, working end-to-end path. Real
-// health/connectivity checks against the recovered service land in a
-// later sprint.
-func runChecks(payload models.RecoveryPayload) []models.CheckResult {
-	return []models.CheckResult{
-		{Name: "recovery-acknowledged", Passed: true, Message: "recovery event received"},
-		{Name: "health-endpoint", Passed: true, Message: "check passed (placeholder implementation)"},
-	}
-}
-
-func (m *Manager) publishValidationCompleted(v *models.Validation, correlationID string) {
+func (m *Manager) publishValidationCompleted(v *models.Validation, traceID, correlationID string) {
 	if m.nc == nil {
-		log.Println("⚠️ NATS not connected — skipping", models.ValidationEventType, "publish for", v.ValidationID)
+		log.Println("⚠️ NATS not connected — skipping ValidationCompleted publish for", v.ValidationID)
 		return
 	}
 
-	if correlationID == "" {
-		correlationID = "corr-" + uuid.New().String()
+	// Core Team ruling: only simulation-service may originate a TraceID.
+	if traceID == "" {
+		log.Println("❌ No upstream TraceID — validation", v.ValidationID,
+			"persisted but NOT published. Per the Core Team ruling only",
+			"simulation-service may generate a TraceID; this service propagates only.")
+		return
 	}
 
 	checks := v.Checks
@@ -141,13 +126,12 @@ func (m *Manager) publishValidationCompleted(v *models.Validation, correlationID
 		checks = []models.CheckResult{}
 	}
 
-	event := sharedevents.Event{
-		EventID:       "evt-" + uuid.New().String(),
-		EventType:     models.ValidationEventType,
-		Source:        models.ValidationSource,
-		CorrelationID: correlationID,
-		Timestamp:     time.Now().UTC(),
-		Payload: models.ValidationPayload{
+	event, err := sharedevents.New(
+		sharedevents.EventTypeValidationCompleted,
+		models.ValidationSource,
+		traceID,
+		correlationID,
+		models.ValidationPayload{
 			ValidationID: v.ValidationID,
 			RecoveryID:   v.RecoveryID,
 			IncidentID:   v.IncidentID,
@@ -157,20 +141,20 @@ func (m *Manager) publishValidationCompleted(v *models.Validation, correlationID
 			Message:      v.Message,
 			RequestID:    v.RequestID,
 		},
-	}
-
-	data, err := json.Marshal(event)
+	)
 	if err != nil {
-		log.Println("❌ Failed to marshal", models.ValidationEventType, "event:", err)
+		log.Println("❌ Failed to build ValidationCompleted event:", err)
 		return
 	}
 
-	if err := m.nc.Publish(models.ValidationSubject, data); err != nil {
-		log.Println("❌ Failed to publish", models.ValidationEventType, ":", err)
+	// pkg/nats.Publish validates and encodes the event itself.
+	if err := m.nc.Publish(sharedevents.SubjectValidationCompleted, event); err != nil {
+		log.Println("❌ Failed to publish ValidationCompleted:", err)
 		return
 	}
 
-	log.Println("📤 Published", models.ValidationEventType, "on", models.ValidationSubject, "for validation", v.ValidationID, "(status:", v.Status, ")")
+	log.Println("📤 Published ValidationCompleted on", sharedevents.SubjectValidationCompleted,
+		"for validation", v.ValidationID, "(status:", v.Status, ")")
 }
 
 func (m *Manager) GetValidation(id string) (*models.Validation, bool) {

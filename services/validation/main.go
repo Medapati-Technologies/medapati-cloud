@@ -11,52 +11,52 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"medapati-cloud/internal/config"
-	"medapati-cloud/internal/db"
-	"medapati-cloud/internal/handlers"
-	"medapati-cloud/internal/middleware"
-	natsclient "medapati-cloud/internal/nats"
-	"medapati-cloud/internal/storage"
-	"medapati-cloud/internal/validator"
+	shareddb "github.com/medapati-cloud/medapati-cloud/pkg/database"
+	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
+
+	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/handlers"
+	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/middleware"
+	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/storage"
+	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/validator"
 )
 
 func main() {
 
-	cfg := config.Load()
+	cfg := LoadConfig()
 
-	database, err := db.Connect(cfg)
+	pgDB, err := shareddb.Connect(shareddb.Config{
+		DSN:        cfg.DBURL,
+		SchemaName: "validation_service",
+	})
 	if err != nil {
 		log.Fatalf("❌ Failed to connect to PostgreSQL: %v", err)
 	}
-	defer database.Close()
+	defer pgDB.Close()
 
-	// Initialize the PostgresStore which sets up database tables automatically
-	store, err := storage.NewPostgresStore(database)
+	// NewPostgresStore creates the schema, table and index if absent.
+	store, err := storage.NewPostgresStore(pgDB)
 	if err != nil {
 		log.Fatalf("❌ Failed to initialize Postgres storage engine: %v", err)
 	}
 
-	nc, err := natsclient.Connect(cfg)
+	nc, err := sharednats.Connect(cfg.NATSURL)
 	if err != nil {
 		log.Println("⚠️ NATS connection failed:", err)
+		nc = nil
 	} else {
-		log.Println("✅ Connected to NATS")
 		defer nc.Close()
 	}
 
 	manager := validator.NewManager(store, nc)
 
 	if nc != nil {
-		sub, err := manager.Subscribe()
-		if err != nil {
-			log.Println("⚠️ Failed to subscribe to", "events.recovery", ":", err)
-		} else {
-			defer sub.Unsubscribe()
-			log.Println("📥 Subscribed to events.recovery")
+		// pkg/nats manages the subscription internally; Close() drains it.
+		if err := manager.Subscribe(); err != nil {
+			log.Println("⚠️ Failed to subscribe to recovery events:", err)
 		}
 	}
 
-	handler := handlers.NewHandler(manager)
+	handler := handlers.NewHandler(manager, pgDB, nc)
 
 	router := gin.New()
 	router.Use(gin.Recovery())
@@ -67,6 +67,8 @@ func main() {
 	router.GET("/validations", handler.ListValidations)
 	router.GET("/validations/:id", handler.GetValidation)
 	router.GET("/validations/by-recovery/:recoveryId", handler.GetValidationByRecoveryID)
+	// POST /validations is the sprint-sheet path; /validate/:recoveryId is the original.
+	router.POST("/validations", handler.CreateValidation)
 	router.POST("/validate/:recoveryId", handler.TriggerValidation)
 
 	srv := &http.Server{

@@ -1,26 +1,16 @@
-# Build Stage
 FROM golang:1.26-bookworm AS builder
 
 WORKDIR /app
-
-COPY go.mod .
-COPY go.sum .
-
+COPY go.mod go.sum ./
 RUN go mod download
-
 COPY . .
+RUN go build -o /validation-service ./services/validation
 
-RUN go mod tidy
-
-RUN go build -o validation-service .
-
-# Runtime Stage
 FROM debian:bookworm-slim
 
 WORKDIR /app
+COPY --from=builder /validation-service .
 
-COPY --from=builder /app/validation-service .
-
-EXPOSE 8089
+EXPOSE 8009
 
 CMD ["./validation-service"]

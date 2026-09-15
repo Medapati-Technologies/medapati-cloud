@@ -4,23 +4,20 @@ import "time"
 
 type ValidationStatus string
 
+// There is deliberately no "pending" value: every recovery reaches a terminal verdict.
 const (
-	StatusPassed  ValidationStatus = "passed"
-	StatusFailed  ValidationStatus = "failed"
-	StatusPending ValidationStatus = "pending"
+	StatusPassed ValidationStatus = "passed"
+	StatusFailed ValidationStatus = "failed"
 )
 
-// CheckResult captures the outcome of a single validation check
-// (e.g. "health-endpoint", "dependency-connectivity").
+// CheckResult captures the outcome of a single validation check.
 type CheckResult struct {
 	Name    string `json:"name"`
 	Passed  bool   `json:"passed"`
 	Message string `json:"message,omitempty"`
 }
 
-// Validation is the persisted record of a single validation run,
-// stored in the "validations" table (owned by validation-service, per
-// the shared contracts reference section 8).
+// Validation is the persisted record of a single validation run.
 type Validation struct {
 	ValidationID string           `json:"validationId"`
 	RecoveryID   string           `json:"recoveryId"`

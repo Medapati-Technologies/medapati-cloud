@@ -12,6 +12,11 @@ services:
       POSTGRES_DB: medapati_cloud
     ports:
       - "5432:5432"
+    # Named volume so the data survives a container recreate. Without it every
+    # "docker compose up" that rebuilds the container silently wipes the
+    # database, including validation-service's audit trail of past results.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
     networks:
       - medapati-network
     healthcheck:
@@ -44,3 +49,25 @@ services:
         condition: service_started
     networks:
       - medapati-network
+
+  validation:
+    build:
+      context: .
+      dockerfile: services/validation/Dockerfile
+    ports:
+      - "8009:8009"
+    environment:
+      - PORT=8009
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
+      - VALIDATION_HEALTH_URLS=
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    networks:
+      - medapati-network
+
+volumes:
+  postgres_data:

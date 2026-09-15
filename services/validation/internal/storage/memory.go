@@ -3,7 +3,7 @@ package storage
 import (
 	"sync"
 
-	"medapati-cloud/internal/models"
+	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/models"
 )
 
 // Storage defines the common interface for both Memory and Postgres stores.

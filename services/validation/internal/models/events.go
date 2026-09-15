@@ -1,31 +1,12 @@
 package models
 
-// Per the Medapati Cloud shared keywords/contracts reference (sections 2/3):
-//
-//	Consumes:
-//	  RecoveryStarted / RecoveryCompleted  <-  recovery-service  on "events.recovery"
-//	Produces:
-//	  ValidationCompleted  ->  incident-service, replay-service  on "events.validation"
+// Subject and EventType constants live in pkg/events; do not redeclare them here.
 const (
-	// Subjects
-	RecoverySubject   = "events.recovery"   // consumed
-	ValidationSubject = "events.validation" // produced
-
-	// Event types this service consumes (published by recovery-service)
-	RecoveryStartedEventType   = "RecoveryStarted"
-	RecoveryCompletedEventType = "RecoveryCompleted"
-
-	// Event type this service produces
-	ValidationEventType = "ValidationCompleted"
-
-	// Source string for this service (Event.Source)
+	// Kept locally: this identifies this service, it is not a shared value.
 	ValidationSource = "validation-service"
 )
 
-// RecoveryPayload is the subset of recovery-service's event payload that
-// validation-service needs. It is decoded out of the shared Event's
-// Payload field — validation-service does not own this shape and only
-// reads the fields it depends on.
+// RecoveryPayload is the subset of recovery-service's payload we read; we do not own it.
 type RecoveryPayload struct {
 	RecoveryID  string `json:"recoveryId"`
 	IncidentID  string `json:"incidentId"`
@@ -35,11 +16,7 @@ type RecoveryPayload struct {
 	RequestID   string `json:"requestId,omitempty"`
 }
 
-// ValidationPayload is the validation-specific data carried inside the
-// shared Event's Payload field when validation-service publishes
-// ValidationCompleted. It is NOT a standalone event struct — per the
-// shared contract, every published event must use the single
-// medapati-cloud/pkg/events.Event envelope; this only fills its Payload.
+// ValidationPayload fills the Payload field of the shared events.Event envelope.
 type ValidationPayload struct {
 	ValidationID string        `json:"validationId"`
 	RecoveryID   string        `json:"recoveryId"`
