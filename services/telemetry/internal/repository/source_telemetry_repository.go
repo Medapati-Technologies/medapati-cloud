@@ -122,7 +122,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 	records := []models.SourceTelemetry{
 
 		// ==================== SERVICE 1 ====================
-		{1, "high cpu", 40, 45, 120, 0, "up", "normal"},
+		{1, "high cpu", 150, 45, 120, 0, "up", "normal"},
 		{2, "high cpu", 50, 55, 140, 1, "up", "normal"},
 		{3, "high cpu", 60, 60, 160, 2, "up", "normal"},
 		{4, "high cpu", 70, 65, 180, 3, "up", "normal"},
@@ -134,7 +134,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{10, "high cpu", 85, 86, 230, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 2 ====================
-		{11, "disk full", 42, 46, 125, 0, "up", "normal"},
+		{11, "disk full", 150, 46, 125, 0, "up", "normal"},
 		{12, "disk full", 52, 54, 145, 1, "up", "normal"},
 		{13, "disk full", 62, 62, 165, 2, "up", "normal"},
 		{14, "disk full", 68, 70, 175, 3, "up", "normal"},
@@ -146,7 +146,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{20, "disk full", 84, 88, 235, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 3 ====================
-		{21, "network packet loss", 45, 48, 130, 0, "up", "normal"},
+		{21, "network packet loss", 150, 48, 130, 0, "up", "normal"},
 		{22, "network packet loss", 55, 52, 150, 1, "up", "normal"},
 		{23, "network packet loss", 63, 61, 165, 2, "up", "normal"},
 		{24, "network packet loss", 72, 68, 180, 3, "up", "normal"},
@@ -158,7 +158,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{30, "network packet loss", 88, 86, 235, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 4 ====================
-		{31, "node shutdown", 41, 44, 115, 0, "up", "normal"},
+		{31, "node shutdown", 150, 44, 115, 0, "up", "normal"},
 		{32, "node shutdown", 53, 56, 145, 1, "up", "normal"},
 		{33, "node shutdown", 64, 63, 160, 2, "up", "normal"},
 		{34, "node shutdown", 71, 69, 180, 3, "up", "normal"},
@@ -170,7 +170,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{40, "node shutdown", 84, 88, 230, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 5 ====================
-		{41, "high memory", 43, 47, 120, 0, "up", "normal"},
+		{41, "high memory", 150, 47, 120, 0, "up", "normal"},
 		{42, "high memory", 51, 55, 140, 1, "up", "normal"},
 		{43, "high memory", 61, 62, 165, 2, "up", "normal"},
 		{44, "high memory", 69, 71, 180, 3, "up", "normal"},
@@ -182,7 +182,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{50, "high memory", 87, 86, 235, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 6 ====================
-		{51, "service6", 44, 46, 125, 0, "up", "normal"},
+		{51, "service6", 150, 46, 125, 0, "up", "normal"},
 		{52, "service6", 54, 53, 150, 1, "up", "normal"},
 		{53, "service6", 65, 64, 165, 2, "up", "normal"},
 		{54, "service6", 73, 70, 180, 3, "up", "normal"},
@@ -194,7 +194,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{60, "service6", 88, 87, 235, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 7 ====================
-		{61, "thread pool exhaustion", 40, 43, 120, 0, "up", "normal"},
+		{61, "thread pool exhaustion", 150, 43, 120, 0, "up", "normal"},
 		{62, "thread pool exhaustion", 50, 57, 145, 1, "up", "normal"},
 		{63, "thread pool exhaustion", 60, 64, 160, 2, "up", "normal"},
 		{64, "thread pool exhaustion", 70, 68, 175, 3, "up", "normal"},
@@ -206,7 +206,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{70, "thread pool exhaustion", 87, 86, 230, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 8 ====================
-		{71, "exception storm", 45, 45, 130, 0, "up", "normal"},
+		{71, "exception storm", 150, 45, 130, 0, "up", "normal"},
 		{72, "exception storm", 55, 58, 150, 1, "up", "normal"},
 		{73, "exception storm", 63, 60, 165, 2, "up", "normal"},
 		{74, "exception storm", 72, 71, 180, 3, "up", "normal"},
@@ -218,7 +218,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{80, "exception storm", 88, 86, 235, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 9 ====================
-		{81, "config reload failure", 42, 49, 120, 0, "up", "normal"},
+		{81, "config reload failure", 150, 49, 120, 0, "up", "normal"},
 		{82, "config reload failure", 52, 55, 145, 1, "up", "normal"},
 		{83, "config reload failure", 62, 63, 160, 2, "up", "normal"},
 		{84, "config reload failure", 69, 70, 180, 3, "up", "normal"},
@@ -230,7 +230,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{90, "config reload failure", 84, 88, 230, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 10 ====================
-		{91, "service down", 44, 47, 125, 0, "up", "normal"},
+		{91, "service down", 150, 47, 125, 0, "up", "normal"},
 		{92, "service down", 54, 56, 145, 1, "up", "normal"},
 		{93, "service down", 64, 61, 165, 2, "up", "normal"},
 		{94, "service down", 73, 69, 180, 3, "up", "normal"},
@@ -242,7 +242,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{100, "service down", 87, 86, 235, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 11 ====================
-		{101, "db gonnection pool exhausted", 41, 46, 120, 0, "up", "normal"},
+		{101, "db gonnection pool exhausted", 150, 46, 120, 0, "up", "normal"},
 		{102, "db gonnection pool exhausted", 51, 54, 140, 1, "up", "normal"},
 		{103, "db gonnection pool exhausted", 61, 62, 160, 2, "up", "normal"},
 		{104, "db gonnection pool exhausted", 70, 69, 180, 3, "up", "normal"},
@@ -254,7 +254,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{110, "db gonnection pool exhausted", 88, 87, 235, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 12 ====================
-		{111, "dns resolution failure", 43, 48, 125, 0, "up", "normal"},
+		{111, "dns resolution failure", 150, 48, 125, 0, "up", "normal"},
 		{112, "dns resolution failure", 53, 56, 150, 1, "up", "normal"},
 		{113, "dns resolution failure", 63, 62, 165, 2, "up", "normal"},
 		{114, "dns resolution failure", 71, 70, 180, 3, "up", "normal"},
@@ -266,7 +266,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{120, "dns resolution failure", 87, 86, 230, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 13 ====================
-		{121, "message queue full", 40, 44, 120, 0, "up", "normal"},
+		{121, "message queue full", 150, 44, 120, 0, "up", "normal"},
 		{122, "message queue full", 50, 53, 145, 1, "up", "normal"},
 		{123, "message queue full", 60, 61, 160, 2, "up", "normal"},
 		{124, "message queue full", 69, 68, 180, 3, "up", "normal"},
@@ -278,7 +278,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{130, "message queue full", 88, 87, 235, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 14 ====================
-		{131, "high latency", 45, 47, 130, 0, "up", "normal"},
+		{131, "high latency", 150, 47, 130, 0, "up", "normal"},
 		{132, "high latency", 55, 54, 150, 1, "up", "normal"},
 		{133, "high latency", 65, 62, 165, 2, "up", "normal"},
 		{134, "high latency", 72, 70, 180, 3, "up", "normal"},
@@ -290,7 +290,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{140, "high latency", 84, 88, 235, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 15 ====================
-		{141, "rate limit breach", 42, 45, 125, 0, "up", "normal"},
+		{141, "rate limit breach", 150, 45, 125, 0, "up", "normal"},
 		{142, "rate limit breach", 52, 55, 145, 1, "up", "normal"},
 		{143, "rate limit breach", 62, 60, 165, 2, "up", "normal"},
 		{144, "rate limit breach", 70, 69, 180, 3, "up", "normal"},
@@ -302,7 +302,7 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 		{150, "rate limit breach", 88, 87, 230, 9, "down", "service_failure"},
 
 		// ==================== SERVICE 16 ====================
-		{151, "slow database query", 44, 48, 120, 0, "up", "normal"},
+		{151, "slow database query", 150, 48, 120, 0, "up", "normal"},
 		{152, "slow database query", 54, 55, 145, 1, "up", "normal"},
 		{153, "slow database query", 64, 63, 165, 2, "up", "normal"},
 		{154, "slow database query", 73, 70, 180, 3, "up", "normal"},
