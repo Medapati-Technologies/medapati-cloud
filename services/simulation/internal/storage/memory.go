@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Medapati-Technologies/medapati-cloud/internal/models"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/models"
 )
 
 // MemoryStore is a thread-safe, in-process implementation of the Store

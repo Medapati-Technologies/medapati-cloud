@@ -14,7 +14,6 @@ type Category struct {
 	Subcategories []Subcategory `json:"subcategories"`
 }
 
-
 var Categories = []Category{
 	{
 		ID:          "infrastructure",

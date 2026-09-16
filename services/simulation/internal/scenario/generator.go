@@ -4,10 +4,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Medapati-Technologies/medapati-cloud/internal/catalog"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/models"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/simulator"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/storage"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/catalog"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/models"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/simulator"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/storage"
 )
 
 var (

@@ -3,9 +3,9 @@ package scenario
 import (
 	"testing"
 
-	"github.com/Medapati-Technologies/medapati-cloud/internal/models"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/profiles"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/storage"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/models"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/profiles"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/storage"
 )
 
 func newTestGenerator() (*Generator, *profiles.Manager) {

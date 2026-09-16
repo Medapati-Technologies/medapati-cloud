@@ -1,11 +1,9 @@
 package main
 
 import (
-	"net/url"
-	"os"
 	"strings"
 
-	sharedconfig "github.com/Medapati-Technologies/medapati-cloud/pkg/config"
+	sharedconfig "github.com/medapati-cloud/medapati-cloud/pkg/config"
 )
 
 // Config contains the Simulation Service configuration.
@@ -25,7 +23,7 @@ type Config struct {
 
 // LoadConfig loads service configuration using the shared config package.
 func LoadConfig() *Config {
-	cfg := &Config{
+	return &Config{
 		Port:           sharedconfig.GetEnv("PORT", "8001"),
 		DBHost:         sharedconfig.GetEnv("DB_HOST", "postgres"),
 		DBPort:         sharedconfig.GetEnv("DB_PORT", "5432"),
@@ -36,37 +34,6 @@ func LoadConfig() *Config {
 		Env:            sharedconfig.GetEnv("ENV", "development"),
 		LogLevel:       sharedconfig.GetEnv("LOG_LEVEL", "info"),
 		StorageBackend: strings.ToLower(sharedconfig.GetEnv("STORAGE_BACKEND", "postgres")),
-	}
-
-	if dbURL := os.Getenv("DB_URL"); dbURL != "" {
-		applyDBURL(cfg, dbURL)
-	}
-
-	return cfg
-}
-
-func applyDBURL(cfg *Config, dbURL string) {
-	u, err := url.Parse(dbURL)
-	if err != nil {
-		return
-	}
-
-	if u.Hostname() != "" {
-		cfg.DBHost = u.Hostname()
-	}
-	if u.Port() != "" {
-		cfg.DBPort = u.Port()
-	}
-	if u.User != nil {
-		if username := u.User.Username(); username != "" {
-			cfg.DBUser = username
-		}
-		if password, ok := u.User.Password(); ok {
-			cfg.DBPass = password
-		}
-	}
-	if name := strings.TrimPrefix(u.Path, "/"); name != "" {
-		cfg.DBName = name
 	}
 }
 

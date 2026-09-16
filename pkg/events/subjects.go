@@ -21,11 +21,17 @@ const (
 	SubjectReplayRecorded       = "replay.recorded"
 )
 
+const (
+	SourceSimulationService = "simulation-service"
+)
+
 // EventType constants — PascalCase, matching the Blueprint's per-service
 // Produces lists (§8), used to populate Event.EventType. These are
 // payload-level identifiers: what an event *is*, independent of which
 // subject it was published on.
 const (
+	EventTypeFailureSimulated    = "FailureSimulated"
+	EventTypeTelemetryReceived   = "TelemetryReceived"
 	EventTypeDetectionCreated    = "DetectionCreated"
 	EventTypeCorrelationCreated  = "CorrelationCreated"
 	EventTypeIncidentCreated     = "IncidentCreated"
@@ -49,6 +55,10 @@ const (
 // of the two lists in this file, not something the spec states explicitly.
 func SubjectForEventType(eventType string) (string, bool) {
 	switch eventType {
+	case EventTypeFailureSimulated:
+		return SubjectFailureSimulated, true
+	case EventTypeTelemetryReceived:
+		return SubjectTelemetryGenerated, true
 	case EventTypeDetectionCreated:
 		return SubjectDetectionCreated, true
 	case EventTypeCorrelationCreated:

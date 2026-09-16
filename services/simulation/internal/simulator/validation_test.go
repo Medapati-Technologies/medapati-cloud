@@ -3,7 +3,7 @@ package simulator
 import (
 	"testing"
 
-	"github.com/Medapati-Technologies/medapati-cloud/internal/catalog"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/catalog"
 )
 
 func testScenario() catalog.Scenario {

@@ -3,7 +3,7 @@ package storage
 import (
 	"time"
 
-	"github.com/Medapati-Technologies/medapati-cloud/internal/models"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/models"
 )
 
 // SimulationStore abstracts simulation persistence so the simulator.Manager
@@ -31,7 +31,6 @@ type PlanStore interface {
 	GetPlan(id string) (*models.ScenarioPlan, bool)
 	ListPlans() []*models.ScenarioPlan
 }
-
 
 // Store is the full persistence surface used by the service. Both
 // MemoryStore and PostgresStore implement it.

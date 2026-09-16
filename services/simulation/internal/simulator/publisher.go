@@ -1,6 +1,6 @@
 package simulator
 
-import "github.com/Medapati-Technologies/medapati-cloud/pkg/events"
+import "github.com/medapati-cloud/medapati-cloud/pkg/events"
 
 // Publisher is the minimal event publisher required by the simulation manager.
 // The concrete implementation is the shared pkg/nats Client.

@@ -3,7 +3,7 @@ package simulator
 import (
 	"fmt"
 
-	"github.com/Medapati-Technologies/medapati-cloud/internal/catalog"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/catalog"
 )
 
 // ValidateParams ensures every key in params is allowed for the scenario,

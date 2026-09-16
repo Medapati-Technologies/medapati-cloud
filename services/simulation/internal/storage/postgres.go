@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/Medapati-Technologies/medapati-cloud/internal/models"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/models"
 )
 
 const createSimulationsTableSQL = `

@@ -4,10 +4,10 @@ import (
 	"log"
 	"time"
 
-	"github.com/Medapati-Technologies/medapati-cloud/internal/catalog"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/models"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/storage"
-	"github.com/Medapati-Technologies/medapati-cloud/pkg/events"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/catalog"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/models"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/storage"
+	"github.com/medapati-cloud/medapati-cloud/pkg/events"
 )
 
 type Manager struct {
@@ -198,15 +198,10 @@ func (m *Manager) scheduleNextRun(prev *models.Simulation, durationMs int) {
 		IsRecurring:    prev.IsRecurring,
 		InitiatedBy:    prev.InitiatedBy,
 		RequestID:      prev.RequestID,
-
-		// Reuse the same Trace ID for repeat runs.
-		TraceID: prev.TraceID,
-
-		// Correlation ID is generated downstream by correlation-service.
-		CorrelationID: "",
-
-		ProfileID: prev.ProfileID,
-		PlanID:    prev.PlanID,
+		TraceID:        prev.TraceID,
+		CorrelationID:  "",
+		ProfileID:      prev.ProfileID,
+		PlanID:         prev.PlanID,
 	}
 
 	if err := m.store.Save(next); err != nil {
@@ -217,73 +212,49 @@ func (m *Manager) scheduleNextRun(prev *models.Simulation, durationMs int) {
 	m.publishEvents(next)
 	m.autoComplete(next, durationMs)
 }
-
-// publishEvents publishes only the Team Bravo telemetry event.
-//
-// The payload contains:
-//   - status  = ""
-//   - service = ScenarioName
-//   - version = ""
-//   - traceId = Simulation Trace ID
-//
-// pkg/events is not modified. The existing canonical events.Event
-// envelope and events.New() are used.
 func (m *Manager) publishEvents(sim *models.Simulation) {
-
 	if m.nc == nil {
 		log.Println(
-			"⚠️ NATS not connected — skipping telemetry event publish for",
+			"⚠️ NATS not connected — skipping failure event publish for",
 			sim.SimulationID,
 		)
 		return
 	}
 
-	// Team Bravo event contract.
-	// These are kept local because pkg/events cannot be modified.
-	const (
-		teamBravoEventType = "TelemetryGenerated"
-		teamBravoSubject   = "telemetry.generated"
-	)
+	const simulationEventType = "FailureSimulated"
 
-	// Health is the exact payload required by Team Bravo.
-	// Trace ID is intentionally included inside the payload because
-	// Simulation Service sends the Trace ID to downstream services.
 	payload := models.Health{
 		Status:  "",
 		Service: sim.ScenarioName,
 		Version: "",
-		TraceID: sim.TraceID,
 	}
 
-	// Use the canonical Event type from pkg/events.
 	event, err := events.New(
-		teamBravoEventType,
+		simulationEventType,
 		events.SourceSimulationService,
 		sim.TraceID,
 		"",
 		payload,
 	)
-
 	if err != nil {
-		log.Println("❌ Failed to create telemetry event:", err)
+		log.Println("❌ Failed to create failure simulation event:", err)
 		return
 	}
 
-	if err := m.nc.Publish(teamBravoSubject, event); err != nil {
-		log.Println("❌ Failed to publish telemetry event:", err)
+	if err := m.nc.Publish(events.SubjectFailureSimulated, event); err != nil {
+		log.Println("❌ Failed to publish failure simulation event:", err)
 		return
 	}
 
 	log.Println(
 		"📤 Published",
-		teamBravoEventType,
+		simulationEventType,
 		"on",
-		teamBravoSubject,
+		events.SubjectFailureSimulated,
 		"for simulation",
 		sim.SimulationID,
 		"(run",
 		sim.CurrentRun,
-		")",
 	)
 }
 

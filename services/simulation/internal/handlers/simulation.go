@@ -7,11 +7,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Medapati-Technologies/medapati-cloud/internal/catalog"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/profiles"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/scenario"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/simulator"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/taxonomy"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/catalog"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/profiles"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/scenario"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/simulator"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/taxonomy"
 )
 
 type Handler struct {

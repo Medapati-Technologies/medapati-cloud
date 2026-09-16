@@ -3,7 +3,7 @@ package profiles
 import (
 	"testing"
 
-	"github.com/Medapati-Technologies/medapati-cloud/internal/storage"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/storage"
 )
 
 func newTestManager() *Manager {

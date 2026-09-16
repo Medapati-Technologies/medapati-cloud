@@ -11,14 +11,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-		"github.com/Medapati-Technologies/medapati-cloud/internal/db"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/handlers"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/middleware"
-	sharednats "github.com/Medapati-Technologies/medapati-cloud/pkg/nats"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/profiles"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/scenario"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/simulator"
-	"github.com/Medapati-Technologies/medapati-cloud/internal/storage"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/db"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/handlers"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/middleware"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/profiles"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/scenario"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/simulator"
+	"github.com/medapati-cloud/medapati-cloud/services/simulation/internal/storage"
+	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 )
 
 func main() {
@@ -45,6 +45,7 @@ func main() {
 	scenarioGen := scenario.NewGenerator(store, store)
 	handler := handlers.NewHandler(manager, profileMgr, scenarioGen)
 
+    gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(gin.Recovery())
 	router.Use(middleware.RequestID())
@@ -111,7 +112,7 @@ func main() {
 // buildStore selects the persistence backend. Production runs against
 // Postgres (service-owned data must survive restarts); STORAGE_BACKEND=memory
 // is available for local development or environments without a database.
-func buildStore(cfg *config.Config) storage.Store {
+func buildStore(cfg *Config) storage.Store {
 	if cfg.StorageBackend == "memory" {
 		log.Println("⚠️ STORAGE_BACKEND=memory — simulations/profiles/plans will NOT persist across restarts")
 		return storage.NewMemoryStore()
