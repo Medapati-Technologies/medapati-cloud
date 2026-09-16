@@ -1,6 +1,10 @@
 package service
 
 import (
+	"bytes"
+	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +18,7 @@ type mockRepo struct {
 	stored   map[string][]events.Event
 	created  int
 	appended int
+	listErr  error
 }
 
 func newMockRepo() *mockRepo {
@@ -33,6 +38,63 @@ func (m *mockRepo) GetEventsByTraceID(traceID string) ([]events.Event, error) {
 		{EventID: "1", TraceID: traceID, EventType: "DetectionCreated", Timestamp: time.Date(2026, 1, 1, 10, 5, 0, 0, time.UTC)},
 		{EventID: "2", TraceID: traceID, EventType: "IncidentCreated", Timestamp: time.Date(2026, 1, 1, 10, 15, 0, 0, time.UTC)},
 	}, nil
+}
+
+func (m *mockRepo) ListTraceIDs() ([]string, error) {
+	if m.listErr != nil {
+		return nil, m.listErr
+	}
+	traceIDs := make([]string, 0, len(m.sessions))
+	for traceID := range m.sessions {
+		traceIDs = append(traceIDs, traceID)
+	}
+	return traceIDs, nil
+}
+
+func TestListTraceIDs(t *testing.T) {
+	repo := newMockRepo()
+	repo.sessions["TRACE-B"] = &models.ReplaySession{TraceID: "TRACE-B"}
+	repo.sessions["TRACE-A"] = &models.ReplaySession{TraceID: "TRACE-A"}
+
+	traceIDs, err := NewReplayService(repo).ListTraceIDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(traceIDs) != 2 {
+		t.Fatalf("expected 2 trace IDs, got %d", len(traceIDs))
+	}
+}
+
+func TestListTraceIDsPropagatesRepositoryError(t *testing.T) {
+	wantErr := errors.New("repository unavailable")
+	repo := newMockRepo()
+	repo.listErr = wantErr
+
+	_, err := NewReplayService(repo).ListTraceIDs()
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("expected repository error, got %v", err)
+	}
+}
+
+func TestListTraceIDsLogsSuccessAndFailure(t *testing.T) {
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	defer slog.SetDefault(previous)
+
+	repo := newMockRepo()
+	if _, err := NewReplayService(repo).ListTraceIDs(); err != nil {
+		t.Fatal(err)
+	}
+	repo.listErr = errors.New("repository unavailable")
+	if _, err := NewReplayService(repo).ListTraceIDs(); err == nil {
+		t.Fatal("expected repository error")
+	}
+
+	logOutput := output.String()
+	if !strings.Contains(logOutput, "method=ListTraceIDs") || !strings.Contains(logOutput, "status=succeeded") || !strings.Contains(logOutput, "status=failed") {
+		t.Fatalf("expected service lifecycle logs, got %s", logOutput)
+	}
 }
 
 func (m *mockRepo) FindByTraceID(traceID string) (*models.ReplaySession, error) {

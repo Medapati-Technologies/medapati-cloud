@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/medapati-cloud/medapati-cloud/services/replay/handlers"
+	"github.com/medapati-cloud/medapati-cloud/services/replay/models"
 	"github.com/medapati-cloud/medapati-cloud/services/replay/service"
 	"github.com/nats-io/nats.go"
 )
@@ -18,16 +19,27 @@ type replayServer struct {
 	name    string
 }
 
+type replayService interface {
+	GetReplayTimeline(traceID string) (*models.ReplayTimeline, error)
+	ListTraceIDs() ([]string, error)
+}
+
 func startServer(port string, db *sql.DB, nc *nats.Conn, subject, name string, replaySvc *service.ReplayService) {
 	server := &replayServer{db: db, nc: nc, subject: subject, name: name}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", server.healthHandler)
-	mux.HandleFunc("GET /replay/{traceID}", handlers.NewGetReplayHandler(replaySvc))
+	mux := newReplayMux(server, replaySvc)
 
 	slog.Info("server starting", "port", port, "subject", subject)
 	if err := http.ListenAndServe(":"+port, mux); err != nil {
 		slog.Error("server stopped", "error", err)
 	}
+}
+
+func newReplayMux(server *replayServer, replaySvc replayService) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", server.healthHandler)
+	mux.HandleFunc("GET /replay/all", handlers.NewListTraceIDsHandler(replaySvc))
+	mux.HandleFunc("GET /replay/{traceID}", handlers.NewGetReplayHandler(replaySvc))
+	return mux
 }
 
 func (s *replayServer) healthHandler(w http.ResponseWriter, r *http.Request) {
