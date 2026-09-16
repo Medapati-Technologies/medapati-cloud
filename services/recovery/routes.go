@@ -4,15 +4,17 @@ import (
 	"net/http"
 
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/handlers"
+	"github.com/medapati-cloud/medapati-cloud/services/recovery/services"
 )
 
-func SetupRoutes() *http.ServeMux {
+func SetupRoutes(service *services.RecoveryService) *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", handlers.Health)
 
-	mux.HandleFunc("/health", handlers.HealthHandler)
-	mux.HandleFunc("/recovery/start", handlers.StartRecoveryHandler)
-	mux.HandleFunc("/recovery/status/", handlers.RecoveryStatusHandler)
-	mux.HandleFunc("/recovery/history", handlers.RecoveryHistoryHandler)
+	recoveryHandler := handlers.NewRecoveryHandler(service)
+	mux.HandleFunc("POST /recovery/start", recoveryHandler.Start)
+	mux.HandleFunc("GET /recovery/status/{id}", recoveryHandler.Status)
+	mux.HandleFunc("GET /recovery/history", recoveryHandler.History)
 
 	return mux
 }

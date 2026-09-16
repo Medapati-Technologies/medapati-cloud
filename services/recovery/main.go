@@ -6,45 +6,53 @@ import (
 	"net/http"
 
 	_ "github.com/lib/pq"
-	"github.com/nats-io/nats.go"
-
+	sharedevents "github.com/medapati-cloud/medapati-cloud/pkg/events"
 	recoveryevents "github.com/medapati-cloud/medapati-cloud/services/recovery/events"
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/repository"
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/services"
-	"github.com/medapati-cloud/medapati-cloud/services/recovery/utils"
-	"github.com/medapati-cloud/medapati-cloud/services/recovery/handlers"
+	"github.com/nats-io/nats.go"
 )
 
 func main() {
-	cfg := LoadConfig()
-	utils.InitLogger()
+	config := LoadConfig()
 
-	db, err := sql.Open("postgres", cfg.DBURL)
+	db, err := sql.Open("postgres", config.DBURL)
 	if err != nil {
-		log.Fatal("Failed to open database connection: ", err)
+		log.Fatal(err)
 	}
 	defer db.Close()
 	if err := db.Ping(); err != nil {
-		log.Fatal("Failed to connect to database: ", err)
+		log.Fatal(err)
 	}
-	utils.InfoLogger.Println("Connected to database successfully")
 
-	nc, err := nats.Connect(cfg.NATSURL)
+	nc, err := nats.Connect(config.NATSURL)
 	if err != nil {
-		log.Fatal("Failed to connect to NATS: ", err)
+		log.Fatal(err)
 	}
 	defer nc.Close()
-	utils.InfoLogger.Println("Connected to NATS successfully")
+	log.Printf("connected to NATS at %s", config.NATSURL)
 
-	repo := repository.NewRecoveryRepository(db)
-	recoveryService := services.NewRecoveryService(repo, nc)
-	handlers.RecoveryService = recoveryService
-	recoveryevents.SubscribeToWorkflowEvents(nc, recoveryService.HandleWorkflowStarted)
+	recoveryService := services.NewRecoveryService(
+		repository.NewRecoveryRepository(db),
+		recoveryevents.NewPublisher(nc),
+	)
 
-	utils.InfoLogger.Println("Starting Recovery Service on port " + cfg.Port)
-	mux := SetupRoutes()
-	err = http.ListenAndServe(":"+cfg.Port, mux)
-	if err != nil {
-		log.Fatal("Server failed to start: ", err)
+	if _, err := recoveryevents.SubscribeToWorkflowEvents(nc, func(event sharedevents.Event) {
+		if err := recoveryService.HandleWorkflowStarted(event); err != nil {
+			log.Printf("failed to handle %s event: %v", event.EventType, err)
+		}
+	}); err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("subscribed to %s", "events.workflow")
+
+	mux := SetupRoutes(recoveryService)
+
+	addr := ":" + config.Port
+
+	log.Printf("Recovery Service running on %s", addr)
+
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		log.Fatal(err)
 	}
 }

@@ -2,61 +2,145 @@ package repository
 
 import (
 	"database/sql"
-	"time"
 
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/models"
 )
+
 type RecoveryRepository struct {
-	DB *sql.DB
+	db *sql.DB
 }
 
 func NewRecoveryRepository(db *sql.DB) *RecoveryRepository {
-	return &RecoveryRepository{DB: db}
-}
-
-func (r *RecoveryRepository) CreateRecovery(rec models.Recovery) error {
-	query := `INSERT INTO recoveries
-		(recovery_id, incident_id, correlation_id, service_name, strategy, status, started_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`
-	_, err := r.DB.Exec(query, rec.RecoveryID, rec.IncidentID, rec.CorrelationID,
-		rec.ServiceName, rec.Strategy, rec.Status, rec.StartedAt)
-	return err
-}
-
-func (r *RecoveryRepository) UpdateStatus(recoveryID, status string) error {
-	query := `UPDATE recoveries SET status = $1, completed_at = $2 WHERE recovery_id = $3`
-	var completedAt interface{}
-	if status == "completed" || status == "failed" {
-		completedAt = time.Now().UTC()
-	} else {
-		completedAt = nil
+	return &RecoveryRepository{
+		db: db,
 	}
-	_, err := r.DB.Exec(query, status, completedAt, recoveryID)
+}
+
+func (r *RecoveryRepository) Create(
+	recovery *models.Recovery,
+) error {
+
+	_, err := r.db.Exec(`
+		INSERT INTO recoveries (
+			recovery_id,
+			workflow_id,
+			incident_id,
+			status,
+			started_at
+		)
+		VALUES ($1, $2, $3, $4, $5)
+	`,
+		recovery.RecoveryID,
+		recovery.WorkflowID,
+		recovery.IncidentID,
+		recovery.Status,
+		recovery.StartedAt,
+	)
+
 	return err
 }
 
-func (r *RecoveryRepository) GetByID(recoveryID string) (models.Recovery, error) {
-	var rec models.Recovery
-	query := `SELECT recovery_id, incident_id, correlation_id, service_name, strategy, status, started_at, completed_at
-		FROM recoveries WHERE recovery_id = $1`
-	err := r.DB.QueryRow(query, recoveryID).Scan(&rec.RecoveryID, &rec.IncidentID,
-		&rec.CorrelationID, &rec.ServiceName, &rec.Strategy, &rec.Status, &rec.StartedAt, &rec.CompletedAt)
-	return rec, err
+func (r *RecoveryRepository) Complete(
+	recovery *models.Recovery,
+) error {
+
+	_, err := r.db.Exec(`
+		UPDATE recoveries
+		SET
+			status = $1,
+			completed_at = $2,
+			error = $3
+		WHERE recovery_id = $4
+	`,
+		recovery.Status,
+		recovery.CompletedAt,
+		recovery.Error,
+		recovery.RecoveryID,
+	)
+
+	return err
 }
 
-func (r *RecoveryRepository) GetHistory() ([]models.Recovery, error) {
-	rows, err := r.DB.Query(`SELECT recovery_id, incident_id, correlation_id, service_name, strategy, status, started_at, completed_at FROM recoveries ORDER BY started_at DESC`)
+func (r *RecoveryRepository) GetByID(
+	id string,
+) (*models.Recovery, error) {
+
+	recovery := &models.Recovery{}
+	var recoveryError sql.NullString
+
+	err := r.db.QueryRow(`
+		SELECT
+			recovery_id,
+			workflow_id,
+			incident_id,
+			status,
+			started_at,
+			completed_at,
+			error
+		FROM recoveries
+		WHERE recovery_id = $1
+	`, id).Scan(
+		&recovery.RecoveryID,
+		&recovery.WorkflowID,
+		&recovery.IncidentID,
+		&recovery.Status,
+		&recovery.StartedAt,
+		&recovery.CompletedAt,
+		&recoveryError,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+	if recoveryError.Valid {
+		recovery.Error = recoveryError.String
+	}
+
+	return recovery, nil
+}
+
+func (r *RecoveryRepository) GetHistory() ([]*models.Recovery, error) {
+	rows, err := r.db.Query(`
+		SELECT
+			recovery_id,
+			workflow_id,
+			incident_id,
+			status,
+			started_at,
+			completed_at,
+			error
+		FROM recoveries
+		ORDER BY started_at DESC
+	`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var results []models.Recovery
+	var recoveries []*models.Recovery
 	for rows.Next() {
-		var rec models.Recovery
-		rows.Scan(&rec.RecoveryID, &rec.IncidentID, &rec.CorrelationID,
-			&rec.ServiceName, &rec.Strategy, &rec.Status, &rec.StartedAt, &rec.CompletedAt)
-		results = append(results, rec)
+		recovery := &models.Recovery{}
+		var recoveryError sql.NullString
+
+		if err := rows.Scan(
+			&recovery.RecoveryID,
+			&recovery.WorkflowID,
+			&recovery.IncidentID,
+			&recovery.Status,
+			&recovery.StartedAt,
+			&recovery.CompletedAt,
+			&recoveryError,
+		); err != nil {
+			return nil, err
+		}
+		if recoveryError.Valid {
+			recovery.Error = recoveryError.String
+		}
+		recoveries = append(recoveries, recovery)
 	}
-	return results, nil
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return recoveries, nil
 }
