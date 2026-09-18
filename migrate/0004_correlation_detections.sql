@@ -13,4 +13,4 @@ CREATE TABLE IF NOT EXISTS correlation_detections (
     detection_id   VARCHAR(64) NOT NULL,
     added_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (correlation_id, detection_id)
-);
+):

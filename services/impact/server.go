@@ -6,8 +6,8 @@ import (
 	"net/http"
 
 	"github.com/medapati-cloud/medapati-cloud/pkg/nats"
-	"github.com/medapati-cloud/medapati-cloud/services/impact/handler"
-	"github.com/medapati-cloud/medapati-cloud/services/impact/repository"
+	"impact/handler"
+	"impact/repository"
 )
 
 func startServer(port string, db *sql.DB, natsClient *nats.Client) {

@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/medapati-cloud/medapati-cloud/services/impact/dependency"
-	"github.com/medapati-cloud/medapati-cloud/services/impact/model"
-	"github.com/medapati-cloud/medapati-cloud/services/impact/repository"
-	"github.com/medapati-cloud/medapati-cloud/services/impact/severity"
+	"impact/dependency"
+	"impact/model"
+	"impact/repository"
+	"impact/severity"
 )
 
 // AnalyzeImpactRequest represents the incident received by the API.

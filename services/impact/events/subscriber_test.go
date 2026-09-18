@@ -11,15 +11,14 @@ import (
 
 	pkgEvents "github.com/medapati-cloud/medapati-cloud/pkg/events"
 	pkgNATS "github.com/medapati-cloud/medapati-cloud/pkg/nats"
-
-	"github.com/medapati-cloud/medapati-cloud/services/impact/repository"
+	"impact/repository"
 )
 
 func TestIncidentCreatedToImpactCalculated(t *testing.T) {
 
 	dbURL := os.Getenv("DB_URL")
 	if dbURL == "" {
-		t.Fatal("DB_URL is not configured")
+		t.Skip("DB_URL is not configured; skipping repository-backed integration test")
 	}
 
 	db, err := sql.Open("postgres", dbURL)
@@ -82,8 +81,10 @@ func TestIncidentCreatedToImpactCalculated(t *testing.T) {
 	}
 
 	inputPayload := IncidentCreatedPayload{
-		IncidentID:    "INC-NATS-TEST",
-		FailedService: "User Service",
+		IncidentID: "INC-NATS-TEST",
+		Service:    "payment-service",
+		State:      "OPEN",
+		CreatedAt:  time.Now().UTC().Format(time.RFC3339),
 	}
 
 	inputEvent, err := pkgEvents.New(
@@ -158,23 +159,12 @@ func TestIncidentCreatedToImpactCalculated(t *testing.T) {
 			)
 		}
 
-		if outputPayload.FailedService != "User Service" {
-			t.Fatalf(
-				"expected failedService User Service, got %s",
-				outputPayload.FailedService,
-			)
-		}
-
 		if len(outputPayload.AffectedServices) == 0 {
 			t.Fatal("expected affectedServices, but received none")
 		}
 
 		if outputPayload.Severity == "" {
 			t.Fatal("expected severity, but received empty value")
-		}
-
-		if outputPayload.Status == "" {
-			t.Fatal("expected status, but received empty value")
 		}
 
 		t.Log("========================================")

@@ -3,10 +3,13 @@ package routes
 import (
 	"net/http"
 
+	impacthealth "impact/handler"
 	"impact/internal/handlers"
 )
 
 func RegisterRoutes(handler *handlers.ImpactHandler) {
+	http.HandleFunc("/health", impacthealth.HealthHandler)
+
 	http.HandleFunc("/impact", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:

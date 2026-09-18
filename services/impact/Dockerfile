@@ -1,17 +1,13 @@
-
-
-FROM golang:1.26
-
+FROM golang:1.26-alpine
 
 WORKDIR /app
 
 COPY . .
 
+WORKDIR /app/services/impact
 RUN go mod download
+RUN go build -o /app/impact ./main.go
 
-RUN go build -o impact-service .
+EXPOSE 8080
 
-EXPOSE 8086
-
-CMD ["./impact-service"]
-
+CMD ["/app/impact"]

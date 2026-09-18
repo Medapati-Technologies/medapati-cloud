@@ -68,18 +68,18 @@ func (h *Handler) CreateCorrelation(w http.ResponseWriter, r *http.Request) {
 	})
 
 	if isNew {
-	h.ev.Publish(
-		"correlation.completed",
-		"correlation-service",
-		corr.TraceID,
-		corr.CorrelationID,
-		map[string]any{
-			"correlation_id": corr.CorrelationID,
-			"trace_id":       corr.TraceID,
-			"detection_ids":  corr.DetectionIDs,
-		},
-	)
-}
+		h.ev.Publish(
+			"correlation.completed",
+			"correlation-service",
+			corr.TraceID,
+			corr.CorrelationID,
+			map[string]any{
+				"correlation_id": corr.CorrelationID,
+				"trace_id":       corr.TraceID,
+				"detection_ids":  corr.DetectionIDs,
+			},
+		)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if isNew {
