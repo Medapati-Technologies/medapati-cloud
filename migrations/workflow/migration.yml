@@ -1,0 +1,45 @@
+# Execution order is exactly the order of this list, top to bottom.
+# `common` runs first on every `up` (and last on every `down`) because
+# other services' migrations may depend on shared types/extensions it
+# defines. Do not reorder without checking cross-service dependencies.
+#
+# All services share ONE database (DATABASE_URL) — they're isolated by
+# their own tables, not separate databases. The runner keeps each
+# service's migration history independent by tracking it in its own
+# schema_migrations_<name> table rather than the shared default.
+
+migration:
+  steps:
+
+    - name: common
+      path: migrations/common
+
+    - name: simulation_service
+      path: migrations/simulation_service
+
+    - name: telemetry_service
+      path: migrations/telemetry_service
+
+    - name: detection_service
+      path: migrations/detection_service
+
+    - name: correlation_service
+      path: migrations/correlation_service
+
+    - name: incident_service
+      path: migrations/incident_service
+
+    - name: impact_service
+      path: migrations/impact_service
+
+    - name: workflow_service
+      path: migrations/workflow_service
+
+    - name: recovery_service
+      path: migrations/recovery_service
+
+    - name: validation_service
+      path: migrations/validation_service
+
+    - name: replay_service
+      path: migrations/replay_service
