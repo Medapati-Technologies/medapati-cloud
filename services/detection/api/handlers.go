@@ -4,16 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sync"
 
-	"github.com/medapati-cloud/medapati-cloud/pkg/events"
+	"github.com/medapati-cloud/medapati-cloud/services/detection/database"
 	"github.com/medapati-cloud/medapati-cloud/services/detection/engine"
 	"github.com/medapati-cloud/medapati-cloud/services/detection/models"
-)
-
-var (
-	mu           sync.Mutex
-	latestEvents []events.Event
+	"gorm.io/gorm"
 )
 
 // GET /health
@@ -25,71 +20,84 @@ func HealthHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func EvaluateHandler(w http.ResponseWriter, r *http.Request) {
-	var t models.Telemetry
+// POST /evaluate
+func EvaluateHandler(db *gorm.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var t models.Telemetry
 
-	switch r.Method {
-	case http.MethodGet:
-		// Hardcoded sample telemetry for quick browser testing
-		t = models.Telemetry{
-			CPUusage:    85,
-			MemoryUsage: 60,
-			ErrorRate:   6,
-			Service:     true,
-			Latency:     300,
-		}
-
-	case http.MethodPost:
-		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
-			http.Error(w, "invalid request body", http.StatusBadRequest)
+		if r.Method == http.MethodGet {
+			t = models.Telemetry{
+				CPUusage:     85,
+				MemoryUsage:  60,
+				ErrorRate:    6,
+				ResponseTime: 300,
+			}
+		} else if r.Method == http.MethodPost {
+			if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
+				http.Error(w, "invalid request body", http.StatusBadRequest)
+				return
+			}
+			defer r.Body.Close()
+		} else {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		defer r.Body.Close()
 
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
+		result := engine.Evaluate(t)
 
-	result := engine.Evaluate(t)
-
-	mu.Lock()
-	latestEvents = result
-	mu.Unlock()
-
-	// Print to local console every time /evaluate is called
-	if len(result) == 0 {
-		fmt.Println("No Detection events generated")
-	} else {
+		// 🌟 FIX: Pass the category to SaveEvent
 		for _, event := range result {
-			fmt.Printf(
-				"EventID = %s\nEventType = %s\nSource = %s\nTimestamp = %v\nPayload = %f\n\n",
-				event.EventID,
-				event.EventType,
-				event.Source,
-				event.Timestamp,
-				event.Payload,
-			)
-		}
-	}
+			category := database.GetCategoryFromPayload(event.Payload)
 
-	w.Header().Set("Content-Type", "application/json")
-	if len(result) == 0 {
-		json.NewEncoder(w).Encode(map[string]string{"message": "no detection events generated"})
-		return
+			if err := database.SaveEvent(db, event, "manual-test", category); err != nil {
+				fmt.Printf("❌ Failed to save manual test event to DB: %v\n", err)
+			}
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		if len(result) == 0 {
+			json.NewEncoder(w).Encode(map[string]string{"message": "no detection events generated"})
+			return
+		}
+		json.NewEncoder(w).Encode(result)
 	}
-	json.NewEncoder(w).Encode(result)
 }
 
 // GET /events/latest
-func LatestEventsHandler(w http.ResponseWriter, r *http.Request) {
-	mu.Lock()
-	defer mu.Unlock()
+func LatestEventsHandler(db *gorm.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		records, err := database.GetLatestEvents(db)
+		if err != nil {
+			http.Error(w, "failed to fetch events", http.StatusInternalServerError)
+			return
+		}
 
-	w.Header().Set("Content-Type", "application/json")
-	if latestEvents == nil {
-		json.NewEncoder(w).Encode([]events.Event{})
-		return
+		var events []models.Event
+		for _, rec := range records {
+			var payloadMap map[string]interface{}
+			_ = json.Unmarshal([]byte(rec.Payload), &payloadMap)
+
+			if payloadMap == nil {
+				payloadMap = make(map[string]interface{})
+			}
+
+			// Ensure category and service are always present in the payload
+			payloadMap["category"] = rec.Category
+			payloadMap["service"] = rec.Service
+
+			events = append(events, models.Event{
+				EventID:       rec.EventID,
+				EventType:     rec.EventType,
+				Timestamp:     rec.Timestamp,
+				Source:        rec.Source,
+				TraceID:       rec.TraceID,
+				DetectionID:   rec.DetectionID,
+				CorrelationID: rec.CorrelationID,
+				Payload:       payloadMap,
+			})
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(events)
 	}
-	json.NewEncoder(w).Encode(latestEvents)
 }

@@ -7,3 +7,7 @@ import (
 func NewEventID() string {
 	return "evt-" + uuid.NewString()
 }
+
+func NewDetID() string {
+	return "det-" + uuid.NewString()
+}

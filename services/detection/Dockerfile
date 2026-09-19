@@ -17,6 +17,7 @@ WORKDIR /app
 
 COPY --from=builder /app/detection .
 
-EXPOSE 8081
+COPY services/detection/migration ./migration
+EXPOSE 8003
 
 CMD ["./detection"]

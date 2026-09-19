@@ -1,11 +1,15 @@
 package api
 
-import "net/http"
+import (
+	"net/http"
 
-func NewRouter() *http.ServeMux {
+	"gorm.io/gorm"
+)
+
+func NewRouter(db *gorm.DB) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", HealthHandler)
-	mux.HandleFunc("/evaluate", EvaluateHandler)
-	mux.HandleFunc("/events/latest", LatestEventsHandler)
+	mux.HandleFunc("/evaluate", EvaluateHandler(db))
+	mux.HandleFunc("/events/latest", LatestEventsHandler(db))
 	return mux
 }

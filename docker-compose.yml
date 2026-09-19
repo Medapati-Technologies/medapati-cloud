@@ -52,10 +52,10 @@ services:
         dockerfile: services/detection/Dockerfile
 
       ports:
-        - "8081:8081"
+        - "8003:8003"
 
       environment:
-        - PORT=8081
+        - PORT=8003
         - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
         - NATS_URL=nats://nats:4222
 

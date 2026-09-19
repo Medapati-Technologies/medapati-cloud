@@ -1,19 +1,22 @@
 package rules
 
 import (
+	"fmt"
 	"time"
 
-	"github.com/medapati-cloud/medapati-cloud/pkg/events"
+	"github.com/medapati-cloud/medapati-cloud/services/detection/models"
 )
 
-func CheckMemory(memory float64, threshold float64) *events.Event {
+func CheckMemory(memory float64, threshold float64) *models.Event {
 	if memory > threshold {
-		return &events.Event{
-			EventID:   NewEventID(),
-			EventType: "High Memory usage.",
-			Timestamp: time.Now(),
-			Source:    "DetectionService",
-			Payload:   memory,
+		return &models.Event{
+			EventID:     NewEventID(),
+			EventType:   "DetectionCreated",
+			Timestamp:   time.Now(),
+			Source:      "DetectionService",
+			TraceID:     " ",
+			DetectionID: NewDetID(),
+			Payload:     fmt.Sprintf("Memory usage: %v", memory),
 		}
 	}
 	return nil
