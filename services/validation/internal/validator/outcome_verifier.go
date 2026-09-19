@@ -4,6 +4,9 @@ import "github.com/medapati-cloud/medapati-cloud/services/validation/internal/mo
 
 // VerifyRecoveryOutcome turns the check results into a single verdict.
 func VerifyRecoveryOutcome(checks []models.CheckResult) models.ValidationStatus {
+	if len(checks) == 0 {
+		return models.StatusFailed
+	}
 
 	for _, check := range checks {
 		if !check.Passed {

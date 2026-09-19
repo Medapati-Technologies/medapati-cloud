@@ -33,7 +33,7 @@ func main() {
 	}
 	defer pgDB.Close()
 
-	// NewPostgresStore creates the schema, table and index if absent.
+	// Database migrations must run before the service starts.
 	store, err := storage.NewPostgresStore(pgDB)
 	if err != nil {
 		log.Fatalf("❌ Failed to initialize Postgres storage engine: %v", err)
@@ -65,7 +65,7 @@ func main() {
 
 	router.GET("/health", handler.Health)
 	router.GET("/validations", handler.ListValidations)
-	router.GET("/validations/:id", handler.GetValidation)
+	router.GET("/validations/:traceId", handler.GetValidation)
 	router.GET("/validations/by-recovery/:recoveryId", handler.GetValidationByRecoveryID)
 	// POST /validations is the sprint-sheet path; /validate/:recoveryId is the original.
 	router.POST("/validations", handler.CreateValidation)

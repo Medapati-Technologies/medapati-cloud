@@ -40,7 +40,7 @@ func newTestStore(t *testing.T) (*PostgresStore, *sql.DB) {
 
 	store, err := NewPostgresStore(db)
 	if err != nil {
-		t.Fatalf("NewPostgresStore failed: %v", err)
+		t.Fatalf("NewPostgresStore failed: %v (run Validation migrations before integration tests)", err)
 	}
 
 	return store, db
@@ -56,7 +56,7 @@ func runPrefix(t *testing.T) string {
 func cleanup(t *testing.T, db *sql.DB, prefix string) {
 	t.Helper()
 	if _, err := db.Exec(
-		`DELETE FROM validation_service.validations WHERE validation_id LIKE $1`,
+		`DELETE FROM validation_service.validations WHERE trace_id LIKE $1`,
 		prefix+"%",
 	); err != nil {
 		t.Logf("cleanup failed for prefix %s: %v", prefix, err)
@@ -65,14 +65,14 @@ func cleanup(t *testing.T, db *sql.DB, prefix string) {
 
 func sampleValidation(prefix, suffix string, status models.ValidationStatus, at time.Time) *models.Validation {
 	return &models.Validation{
-		ValidationID: prefix + "-" + suffix,
-		RecoveryID:   prefix + "-rec",
-		IncidentID:   prefix + "-inc",
-		ServiceName:  "payment-service",
-		Status:       status,
+		TraceID:     prefix + "-" + suffix,
+		RecoveryID:  prefix + "-rec",
+		IncidentID:  prefix + "-inc",
+		ServiceName: "payment-service",
+		Status:      status,
 		Checks: []models.CheckResult{
 			{Name: "recovery-acknowledged", Passed: true, Message: "recovery event received with a recovery ID"},
-			{Name: "health-endpoint", Passed: status == models.StatusPassed, Message: "probe result"},
+			{Name: "recovery-outcome", Passed: status == models.StatusPassed, Message: "reported outcome"},
 		},
 		Message:     "stored by the storage integration suite",
 		ValidatedAt: at.UTC(),
@@ -92,9 +92,9 @@ func TestPostgres_SaveAndGet_RoundTrip(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	got, ok := store.Get(want.ValidationID)
+	got, ok := store.Get(want.TraceID)
 	if !ok {
-		t.Fatalf("Get(%s) reported not found immediately after Save", want.ValidationID)
+		t.Fatalf("Get(%s) reported not found immediately after Save", want.TraceID)
 	}
 
 	if got.RecoveryID != want.RecoveryID ||
@@ -124,7 +124,7 @@ func TestPostgres_ChecksJSONB_RoundTrip(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	got, ok := store.Get(want.ValidationID)
+	got, ok := store.Get(want.TraceID)
 	if !ok {
 		t.Fatal("record not found")
 	}
@@ -151,7 +151,7 @@ func TestPostgres_EmptyChecks_IsNotNullOnRead(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	got, ok := store.Get(v.ValidationID)
+	got, ok := store.Get(v.TraceID)
 	if !ok {
 		t.Fatal("record not found")
 	}
@@ -174,7 +174,7 @@ func TestPostgres_Save_UpsertsRatherThanDuplicating(t *testing.T) {
 		t.Fatalf("first Save: %v", err)
 	}
 
-	// Same validation_id, different verdict -- Save uses ON CONFLICT DO UPDATE.
+	// Same trace_id, different verdict -- Save uses ON CONFLICT DO UPDATE.
 	v.Status = models.StatusPassed
 	v.Message = "re-validated and now passing"
 	if err := store.Save(v); err != nil {
@@ -183,8 +183,8 @@ func TestPostgres_Save_UpsertsRatherThanDuplicating(t *testing.T) {
 
 	var count int
 	if err := db.QueryRow(
-		`SELECT count(*) FROM validation_service.validations WHERE validation_id = $1`,
-		v.ValidationID,
+		`SELECT count(*) FROM validation_service.validations WHERE trace_id = $1`,
+		v.TraceID,
 	).Scan(&count); err != nil {
 		t.Fatalf("count query: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestPostgres_Save_UpsertsRatherThanDuplicating(t *testing.T) {
 		t.Errorf("expected exactly 1 row after re-saving the same validation ID, got %d", count)
 	}
 
-	got, ok := store.Get(v.ValidationID)
+	got, ok := store.Get(v.TraceID)
 	if !ok {
 		t.Fatal("record not found after upsert")
 	}
@@ -227,10 +227,10 @@ func TestPostgres_GetByRecoveryID_ReturnsNewest(t *testing.T) {
 	if !ok {
 		t.Fatalf("GetByRecoveryID(%s) reported not found", older.RecoveryID)
 	}
-	if got.ValidationID != newer.ValidationID {
+	if got.TraceID != newer.TraceID {
 		t.Errorf("expected the newest validation %s, got %s -- a stale verdict here would tell "+
 			"the rest of the platform a recovery failed when it has since been re-validated",
-			newer.ValidationID, got.ValidationID)
+			newer.TraceID, got.TraceID)
 	}
 }
 
@@ -262,7 +262,7 @@ func TestPostgres_GetAll_IsNewestFirst(t *testing.T) {
 
 	for _, v := range []*models.Validation{middle, oldest, newest} { // deliberately out of order
 		if err := store.Save(v); err != nil {
-			t.Fatalf("Save %s: %v", v.ValidationID, err)
+			t.Fatalf("Save %s: %v", v.TraceID, err)
 		}
 	}
 
@@ -274,13 +274,13 @@ func TestPostgres_GetAll_IsNewestFirst(t *testing.T) {
 	// Other rows may exist, so check the relative order of ours only.
 	var seen []string
 	for _, v := range all {
-		switch v.ValidationID {
-		case oldest.ValidationID, middle.ValidationID, newest.ValidationID:
-			seen = append(seen, v.ValidationID)
+		switch v.TraceID {
+		case oldest.TraceID, middle.TraceID, newest.TraceID:
+			seen = append(seen, v.TraceID)
 		}
 	}
 
-	want := []string{newest.ValidationID, middle.ValidationID, oldest.ValidationID}
+	want := []string{newest.TraceID, middle.TraceID, oldest.TraceID}
 	if len(seen) != len(want) {
 		t.Fatalf("expected to find %d of our records, found %d", len(want), len(seen))
 	}
@@ -291,7 +291,7 @@ func TestPostgres_GetAll_IsNewestFirst(t *testing.T) {
 	}
 }
 
-// Startup runs CREATE SCHEMA / TABLE / INDEX, so running it twice must be harmless.
+// Constructing a store twice against a migrated schema must be harmless.
 func TestPostgres_NewPostgresStore_IsIdempotent(t *testing.T) {
 	_, db := newTestStore(t)
 

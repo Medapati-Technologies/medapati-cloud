@@ -3,44 +3,24 @@ package storage
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 
 	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/models"
 )
-
-// Queries are schema-qualified: *sql.DB is a pool, so search_path is unreliable.
-const createTableSQL = `
-CREATE SCHEMA IF NOT EXISTS validation_service;
-
-CREATE TABLE IF NOT EXISTS validation_service.validations (
-	validation_id   TEXT PRIMARY KEY,
-	recovery_id     TEXT NOT NULL,
-	incident_id     TEXT NOT NULL,
-	service_name    TEXT NOT NULL,
-	status          TEXT NOT NULL,
-	checks          JSONB,
-	message         TEXT,
-	validated_at    TIMESTAMPTZ NOT NULL,
-	initiated_by    TEXT,
-	request_id      TEXT
-);
-
--- GetByRecoveryID is the hot lookup: other services and the UI know the
--- recovery ID, not the validation ID. It filters on recovery_id and takes
--- the newest row, so the index is composite in that order -- Postgres can
--- then satisfy both the filter and the ORDER BY ... LIMIT 1 from the index
--- instead of scanning the table.
-CREATE INDEX IF NOT EXISTS idx_validations_recovery_id_validated_at
-	ON validation_service.validations (recovery_id, validated_at DESC);
-`
 
 type PostgresStore struct {
 	db *sql.DB
 }
 
 func NewPostgresStore(db *sql.DB) (*PostgresStore, error) {
-	if _, err := db.Exec(createTableSQL); err != nil {
-		return nil, err
+	if db == nil {
+		return nil, fmt.Errorf("validation database is required")
+	}
+	// Schema changes belong to the versioned migrations, not service startup.
+	// This checks both the base table and the checks column from version 2.
+	if _, err := db.Exec(`SELECT trace_id, checks FROM validation_service.validations LIMIT 0`); err != nil {
+		return nil, fmt.Errorf("validation schema is missing or outdated; run services/validation/migrations: %w", err)
 	}
 	return &PostgresStore{db: db}, nil
 }
@@ -48,28 +28,36 @@ func NewPostgresStore(db *sql.DB) (*PostgresStore, error) {
 func (s *PostgresStore) Save(v *models.Validation) error {
 	checksJSON, _ := json.Marshal(v.Checks)
 
+	// trace_id is the primary key, so a second validation under the same trace
+	// overwrites the first. That is only safe if one trace yields exactly one
+	// recovery. Log it rather than let a result disappear silently.
+	if existing, found := s.Get(v.TraceID); found && existing.RecoveryID != v.RecoveryID {
+		log.Printf("trace %s already has a validation for recovery %s; overwriting with recovery %s",
+			v.TraceID, existing.RecoveryID, v.RecoveryID)
+	}
+
 	_, err := s.db.Exec(`
 		INSERT INTO validation_service.validations (
-			validation_id, recovery_id, incident_id, service_name, status,
+			trace_id, recovery_id, incident_id, service_name, status,
 			checks, message, validated_at, initiated_by, request_id
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-		ON CONFLICT (validation_id) DO UPDATE SET
+		ON CONFLICT (trace_id) DO UPDATE SET
 			status = EXCLUDED.status,
 			checks = EXCLUDED.checks,
 			message = EXCLUDED.message,
 			validated_at = EXCLUDED.validated_at
 	`,
-		v.ValidationID, v.RecoveryID, v.IncidentID, v.ServiceName, v.Status,
+		v.TraceID, v.RecoveryID, v.IncidentID, v.ServiceName, v.Status,
 		checksJSON, v.Message, v.ValidatedAt, v.InitiatedBy, v.RequestID,
 	)
 	return err
 }
 
-func (s *PostgresStore) Get(id string) (*models.Validation, bool) {
+func (s *PostgresStore) Get(traceID string) (*models.Validation, bool) {
 	row := s.db.QueryRow(`SELECT
-		validation_id, recovery_id, incident_id, service_name, status,
+		trace_id, recovery_id, incident_id, service_name, status,
 		checks, message, validated_at, initiated_by, request_id
-		FROM validation_service.validations WHERE validation_id = $1`, id)
+		FROM validation_service.validations WHERE trace_id = $1`, traceID)
 
 	v, err := scanValidation(row)
 	if err != nil {
@@ -80,7 +68,7 @@ func (s *PostgresStore) Get(id string) (*models.Validation, bool) {
 
 func (s *PostgresStore) GetAll() []*models.Validation {
 	rows, err := s.db.Query(`SELECT
-		validation_id, recovery_id, incident_id, service_name, status,
+		trace_id, recovery_id, incident_id, service_name, status,
 		checks, message, validated_at, initiated_by, request_id
 		FROM validation_service.validations ORDER BY validated_at DESC`)
 	if err != nil {
@@ -101,7 +89,7 @@ func (s *PostgresStore) GetAll() []*models.Validation {
 
 func (s *PostgresStore) GetByRecoveryID(recoveryID string) (*models.Validation, bool) {
 	row := s.db.QueryRow(`SELECT
-		validation_id, recovery_id, incident_id, service_name, status,
+		trace_id, recovery_id, incident_id, service_name, status,
 		checks, message, validated_at, initiated_by, request_id
 		FROM validation_service.validations WHERE recovery_id = $1
 		ORDER BY validated_at DESC LIMIT 1`, recoveryID)
@@ -123,7 +111,7 @@ func scanValidation(row scanRow) (*models.Validation, error) {
 	var checksJSON []byte
 
 	err := row.Scan(
-		&v.ValidationID, &v.RecoveryID, &v.IncidentID, &v.ServiceName, &v.Status,
+		&v.TraceID, &v.RecoveryID, &v.IncidentID, &v.ServiceName, &v.Status,
 		&checksJSON, &v.Message, &v.ValidatedAt, &v.InitiatedBy, &v.RequestID,
 	)
 	if err != nil {
@@ -133,7 +121,7 @@ func scanValidation(row scanRow) (*models.Validation, error) {
 	// A corrupt checks column is logged, not silently treated as "no checks ran".
 	if len(checksJSON) > 0 {
 		if err := json.Unmarshal(checksJSON, &v.Checks); err != nil {
-			log.Printf("⚠️ validation %s: could not decode checks column: %v", v.ValidationID, err)
+			log.Printf("validation %s: could not decode checks column: %v", v.TraceID, err)
 		}
 	}
 	return &v, nil

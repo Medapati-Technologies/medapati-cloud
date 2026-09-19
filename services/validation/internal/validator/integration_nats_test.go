@@ -4,8 +4,6 @@ package validator
 
 import (
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -36,11 +34,13 @@ func connect(t *testing.T) *sharednats.Client {
 	return c
 }
 
-func listen(t *testing.T, c *sharednats.Client) <-chan sharedevents.Event {
+func listen(t *testing.T, c *sharednats.Client, traceID string) <-chan sharedevents.Event {
 	t.Helper()
 	got := make(chan sharedevents.Event, 4)
 	if err := c.Subscribe(sharedevents.SubjectValidationCompleted, func(e sharedevents.Event) {
-		got <- e
+		if e.TraceID == traceID {
+			got <- e
+		}
 	}); err != nil {
 		t.Fatalf("could not subscribe to %s: %v", sharedevents.SubjectValidationCompleted, err)
 	}
@@ -49,6 +49,10 @@ func listen(t *testing.T, c *sharednats.Client) <-chan sharedevents.Event {
 
 func publishRecoveryCompleted(t *testing.T, c *sharednats.Client, traceID string, p models.RecoveryPayload) {
 	t.Helper()
+	p.TraceID = traceID
+	if p.Status == "" {
+		p.Status = "completed"
+	}
 	evt, err := sharedevents.New(
 		sharedevents.EventTypeRecoveryCompleted,
 		"recovery-service",
@@ -84,22 +88,11 @@ func decodePayload(t *testing.T, e sharedevents.Event) models.ValidationPayload 
 	return p
 }
 
-// startManager wires a Manager onto a live NATS connection with a stubbed probe.
-func startManager(t *testing.T, serviceName string, healthy bool) (*Manager, <-chan sharedevents.Event) {
+// startManager wires a Manager onto a live NATS connection.
+func startManager(t *testing.T, traceID string) (*Manager, <-chan sharedevents.Event) {
 	t.Helper()
 
-	code := http.StatusOK
-	if !healthy {
-		code = http.StatusInternalServerError
-	}
-	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(code)
-	}))
-	t.Cleanup(stub.Close)
-
-	t.Setenv("VALIDATION_HEALTH_URLS", serviceName+"="+stub.URL)
-
-	watcher := listen(t, connect(t))
+	watcher := listen(t, connect(t), traceID)
 
 	m := NewManager(storage.NewMemoryStore(), connect(t))
 	if err := m.Subscribe(); err != nil {
@@ -111,17 +104,20 @@ func startManager(t *testing.T, serviceName string, healthy bool) (*Manager, <-c
 	return m, watcher
 }
 
-// A healthy recovered service produces a passed validation, published downstream.
-func TestIntegration_RecoveryCompleted_HealthyServicePasses(t *testing.T) {
-	_, watcher := startManager(t, "payments", true)
+// A completed recovery report produces a passed validation, published downstream.
+func TestIntegration_RecoveryCompleted_ReportedSuccessPasses(t *testing.T) {
+	const trace = "trace-integration-pass"
+	_, watcher := startManager(t, trace)
 
-	trace := "trace-integration-pass"
-	publishRecoveryCompleted(t, connect(t), trace, models.RecoveryPayload{
+	input := models.RecoveryPayload{
 		RecoveryID:  "rec-int-1",
 		IncidentID:  "inc-int-1",
 		ServiceName: "payments",
+		TraceID:     trace,
+		Status:      "completed",
 		InitiatedBy: "integration-test",
-	})
+	}
+	publishRecoveryCompleted(t, connect(t), trace, input)
 
 	evt := awaitEvent(t, watcher)
 	p := decodePayload(t, evt)
@@ -140,15 +136,20 @@ func TestIntegration_RecoveryCompleted_HealthyServicePasses(t *testing.T) {
 	}
 }
 
-// A recovery that did not restore the service must arrive downstream as failed.
-func TestIntegration_RecoveryCompleted_UnhealthyServiceFails(t *testing.T) {
-	_, watcher := startManager(t, "payments", false)
+// A failed recovery report must arrive downstream as failed.
+func TestIntegration_RecoveryCompleted_ReportedFailureFails(t *testing.T) {
+	const trace = "trace-integration-fail"
+	_, watcher := startManager(t, trace)
 
-	publishRecoveryCompleted(t, connect(t), "trace-integration-fail", models.RecoveryPayload{
+	input := models.RecoveryPayload{
 		RecoveryID:  "rec-int-2",
 		IncidentID:  "inc-int-2",
 		ServiceName: "payments",
-	})
+		TraceID:     trace,
+		Status:      "failed",
+		Error:       "executor unavailable",
+	}
+	publishRecoveryCompleted(t, connect(t), trace, input)
 
 	p := decodePayload(t, awaitEvent(t, watcher))
 
@@ -162,9 +163,8 @@ func TestIntegration_RecoveryCompleted_UnhealthyServiceFails(t *testing.T) {
 
 // TraceID must arrive on the published event exactly as it was received.
 func TestIntegration_TraceIDIsPropagatedUnchanged(t *testing.T) {
-	_, watcher := startManager(t, "payments", true)
-
 	const trace = "trace-must-survive-unchanged"
+	_, watcher := startManager(t, trace)
 	publishRecoveryCompleted(t, connect(t), trace, models.RecoveryPayload{
 		RecoveryID:  "rec-int-3",
 		ServiceName: "payments",
@@ -178,7 +178,7 @@ func TestIntegration_TraceIDIsPropagatedUnchanged(t *testing.T) {
 
 // CorrelationID must never be invented when it is empty upstream.
 func TestIntegration_CorrelationIDIsNotFabricated(t *testing.T) {
-	_, watcher := startManager(t, "payments", true)
+	_, watcher := startManager(t, "trace-corr-check")
 
 	publishRecoveryCompleted(t, connect(t), "trace-corr-check", models.RecoveryPayload{
 		RecoveryID:  "rec-int-4",
@@ -192,7 +192,7 @@ func TestIntegration_CorrelationIDIsNotFabricated(t *testing.T) {
 
 // RecoveryStarted must not trigger a validation.
 func TestIntegration_RecoveryStartedIsIgnored(t *testing.T) {
-	_, watcher := startManager(t, "payments", true)
+	_, watcher := startManager(t, "trace-started-only")
 
 	evt, err := sharedevents.New(
 		sharedevents.EventTypeRecoveryStarted,
@@ -218,7 +218,7 @@ func TestIntegration_RecoveryStartedIsIgnored(t *testing.T) {
 
 // A malformed payload must be dropped with a log, not crash the subscriber.
 func TestIntegration_MalformedPayloadDoesNotPublish(t *testing.T) {
-	_, watcher := startManager(t, "payments", true)
+	_, watcher := startManager(t, "trace-malformed")
 
 	evt, err := sharedevents.New(
 		sharedevents.EventTypeRecoveryCompleted,
@@ -242,11 +242,10 @@ func TestIntegration_MalformedPayloadDoesNotPublish(t *testing.T) {
 	}
 }
 
-// An unknown service cannot be probed, so the validation must fail downstream.
-func TestIntegration_UnknownServiceFailsDownstream(t *testing.T) {
-	t.Setenv("VALIDATION_HEALTH_URLS", "")
+// A completion with no incident ID must fail the payload check.
+func TestIntegration_IncompletePayloadFailsDownstream(t *testing.T) {
 
-	watcher := listen(t, connect(t))
+	watcher := listen(t, connect(t), "trace-unknown-svc")
 	m := NewManager(storage.NewMemoryStore(), connect(t))
 	if err := m.Subscribe(); err != nil {
 		t.Fatalf("subscribe failed: %v", err)
@@ -255,10 +254,10 @@ func TestIntegration_UnknownServiceFailsDownstream(t *testing.T) {
 
 	publishRecoveryCompleted(t, connect(t), "trace-unknown-svc", models.RecoveryPayload{
 		RecoveryID:  "rec-int-6",
-		ServiceName: "a-service-nobody-configured",
+		ServiceName: "payments",
 	})
 
 	if p := decodePayload(t, awaitEvent(t, watcher)); p.Status != string(models.StatusFailed) {
-		t.Errorf("unknown service should fail, got %s", p.Status)
+		t.Errorf("incomplete payload should fail, got %s", p.Status)
 	}
 }

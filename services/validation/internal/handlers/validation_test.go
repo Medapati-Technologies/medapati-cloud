@@ -17,12 +17,10 @@ import (
 
 // Exercises the HTTP layer end to end with a real router and manager.
 
-func newRouter(t *testing.T, healthURLs string) *gin.Engine {
+func newRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	// NewManager reads VALIDATION_HEALTH_URLS at construction.
-	t.Setenv("VALIDATION_HEALTH_URLS", healthURLs)
 
 	manager := validator.NewManager(storage.NewMemoryStore(), nil)
 	h := NewHandler(manager, nil, nil)
@@ -31,7 +29,7 @@ func newRouter(t *testing.T, healthURLs string) *gin.Engine {
 	r.Use(middleware.RequestID())
 	r.GET("/health", h.Health)
 	r.GET("/validations", h.ListValidations)
-	r.GET("/validations/:id", h.GetValidation)
+	r.GET("/validations/:traceId", h.GetValidation)
 	r.GET("/validations/by-recovery/:recoveryId", h.GetValidationByRecoveryID)
 	r.POST("/validations", h.CreateValidation)
 	r.POST("/validate/:recoveryId", h.TriggerValidation)
@@ -60,16 +58,11 @@ func decodeValidation(t *testing.T, w *httptest.ResponseRecorder) models.Validat
 	return v
 }
 
-func TestCreateValidation_PassesWhenServiceHealthy(t *testing.T) {
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer up.Close()
-
-	r := newRouter(t, "payments="+up.URL)
+func TestCreateValidation_PassesCompletedRecovery(t *testing.T) {
+	r := newRouter(t)
 
 	w := do(r, http.MethodPost, "/validations",
-		`{"recoveryId":"rec-1","incidentId":"inc-1","serviceName":"payments","initiatedBy":"test"}`)
+		`{"traceId":"trace-1","recoveryTraceId":"trace-1","recoveryId":"rec-1","incidentId":"inc-1","serviceName":"payments","status":"completed","initiatedBy":"test"}`)
 
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
@@ -79,17 +72,11 @@ func TestCreateValidation_PassesWhenServiceHealthy(t *testing.T) {
 	}
 }
 
-// A recovery whose service is still down must come back failed.
-func TestCreateValidation_FailsWhenServiceUnhealthy(t *testing.T) {
-	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer down.Close()
-
-	r := newRouter(t, "payments="+down.URL)
+func TestCreateValidation_FailsWhenRecoveryReportsFailure(t *testing.T) {
+	r := newRouter(t)
 
 	w := do(r, http.MethodPost, "/validations",
-		`{"recoveryId":"rec-2","serviceName":"payments"}`)
+		`{"traceId":"trace-2","recoveryTraceId":"trace-2","recoveryId":"rec-2","incidentId":"inc-2","serviceName":"payments","status":"failed"}`)
 
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d", w.Code)
@@ -104,17 +91,37 @@ func TestCreateValidation_FailsWhenServiceUnhealthy(t *testing.T) {
 }
 
 func TestCreateValidation_RejectsMissingRecoveryID(t *testing.T) {
-	r := newRouter(t, "")
+	r := newRouter(t)
 
-	w := do(r, http.MethodPost, "/validations", `{"serviceName":"payments"}`)
+	w := do(r, http.MethodPost, "/validations", `{"traceId":"trace-x","serviceName":"payments"}`)
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected 400 without recoveryId, got %d", w.Code)
 	}
 }
 
+func TestCreateValidation_RejectsMissingTraceID(t *testing.T) {
+	r := newRouter(t)
+
+	w := do(r, http.MethodPost, "/validations", `{"recoveryId":"rec-9","serviceName":"payments"}`)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 without traceId, got %d", w.Code)
+	}
+}
+
+func TestTriggerValidation_RejectsMissingTraceID(t *testing.T) {
+	r := newRouter(t)
+
+	w := do(r, http.MethodPost, "/validate/rec-9", `{"serviceName":"payments"}`)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 without traceId, got %d", w.Code)
+	}
+}
+
 func TestCreateValidation_RejectsMalformedJSON(t *testing.T) {
-	r := newRouter(t, "")
+	r := newRouter(t)
 
 	w := do(r, http.MethodPost, "/validations", `{"recoveryId":`)
 
@@ -124,14 +131,9 @@ func TestCreateValidation_RejectsMalformedJSON(t *testing.T) {
 }
 
 func TestTriggerValidation_StillWorks(t *testing.T) {
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer up.Close()
+	r := newRouter(t)
 
-	r := newRouter(t, "payments="+up.URL)
-
-	w := do(r, http.MethodPost, "/validate/rec-3", `{"serviceName":"payments"}`)
+	w := do(r, http.MethodPost, "/validate/rec-3", `{"traceId":"trace-3","recoveryTraceId":"trace-3","incidentId":"inc-3","serviceName":"payments","status":"completed"}`)
 
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
@@ -144,7 +146,6 @@ func TestTriggerValidation_StillWorks(t *testing.T) {
 // A missing request ID must never take the request down.
 func TestTriggerValidation_SurvivesMissingRequestID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Setenv("VALIDATION_HEALTH_URLS", "")
 
 	manager := validator.NewManager(storage.NewMemoryStore(), nil)
 	h := NewHandler(manager, nil, nil)
@@ -152,7 +153,7 @@ func TestTriggerValidation_SurvivesMissingRequestID(t *testing.T) {
 	r := gin.New() // deliberately WITHOUT middleware.RequestID()
 	r.POST("/validate/:recoveryId", h.TriggerValidation)
 
-	w := do(r, http.MethodPost, "/validate/rec-4", `{"serviceName":"payments"}`)
+	w := do(r, http.MethodPost, "/validate/rec-4", `{"traceId":"trace-4","serviceName":"payments"}`)
 
 	if w.Code == http.StatusInternalServerError {
 		t.Fatal("handler blew up when the request ID middleware was absent")
@@ -160,27 +161,22 @@ func TestTriggerValidation_SurvivesMissingRequestID(t *testing.T) {
 }
 
 func TestGetValidation_RoundTrip(t *testing.T) {
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer up.Close()
-
-	r := newRouter(t, "payments="+up.URL)
+	r := newRouter(t)
 
 	created := decodeValidation(t, do(r, http.MethodPost, "/validations",
-		`{"recoveryId":"rec-5","serviceName":"payments"}`))
+		`{"traceId":"trace-5","recoveryTraceId":"trace-5","recoveryId":"rec-5","incidentId":"inc-5","serviceName":"payments","status":"completed"}`))
 
-	w := do(r, http.MethodGet, "/validations/"+created.ValidationID, "")
+	w := do(r, http.MethodGet, "/validations/"+created.TraceID, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
-	if got := decodeValidation(t, w).ValidationID; got != created.ValidationID {
+	if got := decodeValidation(t, w).TraceID; got != created.TraceID {
 		t.Errorf("got the wrong record: %s", got)
 	}
 }
 
 func TestGetValidation_NotFound(t *testing.T) {
-	r := newRouter(t, "")
+	r := newRouter(t)
 
 	if w := do(r, http.MethodGet, "/validations/val-does-not-exist", ""); w.Code != http.StatusNotFound {
 		t.Errorf("expected 404, got %d", w.Code)
@@ -188,7 +184,7 @@ func TestGetValidation_NotFound(t *testing.T) {
 }
 
 func TestGetByRecoveryID_NotFound(t *testing.T) {
-	r := newRouter(t, "")
+	r := newRouter(t)
 
 	if w := do(r, http.MethodGet, "/validations/by-recovery/rec-nope", ""); w.Code != http.StatusNotFound {
 		t.Errorf("expected 404, got %d", w.Code)
@@ -196,13 +192,8 @@ func TestGetByRecoveryID_NotFound(t *testing.T) {
 }
 
 func TestGetByRecoveryID_FindsIt(t *testing.T) {
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer up.Close()
-
-	r := newRouter(t, "payments="+up.URL)
-	do(r, http.MethodPost, "/validations", `{"recoveryId":"rec-6","serviceName":"payments"}`)
+	r := newRouter(t)
+	do(r, http.MethodPost, "/validations", `{"traceId":"trace-6","recoveryTraceId":"trace-6","recoveryId":"rec-6","incidentId":"inc-6","serviceName":"payments","status":"completed"}`)
 
 	w := do(r, http.MethodGet, "/validations/by-recovery/rec-6", "")
 	if w.Code != http.StatusOK {
@@ -211,7 +202,7 @@ func TestGetByRecoveryID_FindsIt(t *testing.T) {
 }
 
 func TestListValidations_ReturnsJSONArray(t *testing.T) {
-	r := newRouter(t, "")
+	r := newRouter(t)
 
 	w := do(r, http.MethodGet, "/validations", "")
 	if w.Code != http.StatusOK {
@@ -225,7 +216,7 @@ func TestListValidations_ReturnsJSONArray(t *testing.T) {
 
 // With no dependencies configured, /health must report degraded.
 func TestHealth_ReportsDegradedWithoutDependencies(t *testing.T) {
-	r := newRouter(t, "")
+	r := newRouter(t)
 
 	w := do(r, http.MethodGet, "/health", "")
 	if w.Code != http.StatusServiceUnavailable {

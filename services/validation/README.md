@@ -1,113 +1,54 @@
 # Validation Service
 
-Part of the **Medapati Cloud** platform. Owned by **Team Delta**, with
-**Team Alpha** providing implementation support.
+Validation consumes `RecoveryCompleted` from `recovery.completed`, stores a
+verdict, and publishes `ValidationCompleted` on `validation.completed`.
+It propagates the event's trace and correlation IDs. The default port is 8009.
 
-Built to match the exact conventions established in `simulation-service`
-(Sprint 01/02) and the **Shared Keywords, Variables & Contracts Reference**
-— same shared `pkg/events.Event` envelope, same Gin + zerolog + lib/pq +
-nats.go stack, same middleware, same layout.
+## Agreed checks
 
-## Purpose
+The four checks use only Recovery's event, in the one-way
+Recovery → Validation flow:
 
-Verify that a recovery action actually restored the target service to a
-healthy state — the last stage before Replay:
+| Check | Passes when |
+| --- | --- |
+| `recovery-acknowledged` | `recoveryId` is present |
+| `payload-complete` | `incidentId` and `serviceName` are present |
+| `trace-propagated` | Payload `traceId` is present and equals the event envelope `traceId` |
+| `recovery-outcome` | Recovery reports `status: "completed"` |
 
-```
-... → Recovery → Validation → Replay
-```
-
-## Events
-
-Per the shared contracts reference (sections 2/3):
-
-| Direction | Subject            | EventType            | Published by / Consumed by                  |
-|-----------|--------------------|-----------------------|-----------------------------------------------|
-| Consumes  | `events.recovery`  | `RecoveryStarted`     | recovery-service → validation-service         |
-| Consumes  | `events.recovery`  | `RecoveryCompleted`   | recovery-service → validation-service         |
-| Produces  | `events.validation`| `ValidationCompleted` | validation-service → incident-service, replay-service |
-
-- `RecoveryStarted` is logged only (no action) — validation runs once
-  `RecoveryCompleted` arrives.
-- All events use the single shared `medapati-cloud/pkg/events.Event`
-  struct — never a service-local event type.
-- `CorrelationID` is **propagated** from the triggering `RecoveryCompleted`
-  event onto the `ValidationCompleted` event it produces, so Replay can
-  link the whole chain. A new one is only generated for manually-triggered
-  (API-initiated) validations that didn't originate from an event.
-- `Source` is always `"validation-service"`.
-- IDs use the `val-` prefix (`ValidationID`), per section 9 of the
-  contracts reference.
+Any failed check makes validation fail. A recovery status of `failed` or an
+absent status fails `recovery-outcome`. These checks verify the recovery
+report's completeness and outcome; they do not establish live client health
+or post-recovery telemetry. Those require evidence or a client control
+contract that has not been defined.
 
 ## API
 
-| Method | Path                              | Description                                     |
-|--------|-------------------------------------|--------------------------------------------------|
-| GET    | `/health`                          | Returns `{"status":"ok"}` (HTTP 200)              |
-| GET    | `/validations`                     | List all validation results                       |
-| GET    | `/validations/:id`                 | Fetch one validation result by ID                 |
-| GET    | `/validations/by-recovery/:recoveryId` | Fetch the latest validation for a recovery    |
-| POST   | `/validate/:recoveryId`            | Manually trigger a validation (bypasses the event path) |
+- `GET /health`: database and NATS health.
+- `GET /validations`: list results.
+- `GET /validations/:traceId`: get a result.
+- `GET /validations/by-recovery/:recoveryId`: latest result for a recovery.
+- `POST /validations`: manually evaluate a recovery report.
+- `POST /validate/:recoveryId`: manually evaluate a recovery report with
+  the recovery ID in the path.
 
-### Example: manually trigger a validation
+Manual requests need `traceId` for the event envelope. To pass the trace
+check, also provide matching `recoveryTraceId` for the recovery payload.
+Include `incidentId`, `serviceName`, and `status` to evaluate the other
+checks. For `POST /validations`, include `recoveryId` too. For example:
 
-```bash
-curl -X POST http://localhost:8089/validate/rec-123 \
-  -H "Content-Type: application/json" \
-  -d '{"incidentId": "inc-456", "serviceName": "telemetry-service"}'
+```json
+{
+  "traceId": "trace-123",
+  "recoveryTraceId": "trace-123",
+  "recoveryId": "rec-123",
+  "incidentId": "inc-456",
+  "serviceName": "payments",
+  "status": "completed"
+}
 ```
 
-## Configuration
-
-Environment variables (see `internal/config/config.go`):
-
-| Variable      | Default                  |
-|----------------|---------------------------|
-| `PORT`         | `8089`                    |
-| `DB_HOST`      | `postgres`                |
-| `DB_PORT`      | `5432`                    |
-| `DB_USER`      | `medapati`                |
-| `DB_PASSWORD`  | `secret`                  |
-| `DB_NAME`      | `medapati_cloud`          |
-| `NATS_URL`     | `nats://nats:4222`        |
-| `ENV`          | `development`             |
-| `LOG_LEVEL`    | `info`                    |
-
-## Running locally
-
-```bash
-go mod tidy
-go run .
-```
-
-Requires Postgres and NATS reachable at the configured `DB_*` / `NATS_URL`
-values. The service fails fast on startup if Postgres is unreachable
-after 10 retries; it logs a warning and continues without event support
-if NATS is unreachable (so the API still comes up).
-
-## Running with Docker
-
-```bash
-docker compose up --build
-```
-
-This spins up its own `postgres` and `nats` containers. **Note:** if
-you're running this alongside `simulation-service`'s own
-`docker-compose.yaml` at the same time, both map host ports `5432` and
-`4222` — you'll get a port clash. For local integration testing across
-services, either run one compose stack at a time, or the team should
-consolidate onto a single shared `postgres`/`nats` stack at the monorepo
-root (all services already point at the same `medapati_cloud` database
-and NATS instance per the contracts reference, so this is just a
-docker-compose wiring issue, not a code issue).
-
-## Status
-
-Foundational implementation:
-
-- [x] Service starts, exposes `/health`
-- [x] Consumes `RecoveryStarted` / `RecoveryCompleted` on `events.recovery`
-- [x] Produces `ValidationCompleted` on `events.validation`, using the shared `Event` envelope
-- [x] Postgres-backed `validations` table + in-memory store for tests
-- [x] Manual trigger API for testing without a live event
-- [ ] Real health/connectivity checks against the recovered service (currently a placeholder pass-through — see `internal/validator/manager.go`)
+Set `DB_URL` and `NATS_URL` before running
+`go run ./services/validation` from the repository root. Run the
+[Validation migrations](migrations/README.md) first. In Docker Compose,
+`docker compose up -d validation` runs the migration job before the service.

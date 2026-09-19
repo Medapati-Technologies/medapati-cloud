@@ -19,13 +19,15 @@ type CheckResult struct {
 
 // Validation is the persisted record of a single validation run.
 type Validation struct {
-	ValidationID string           `json:"validationId"`
-	RecoveryID   string           `json:"recoveryId"`
-	IncidentID   string           `json:"incidentId"`
-	ServiceName  string           `json:"serviceName"`
-	Status       ValidationStatus `json:"status"`
-	Checks       []CheckResult    `json:"checks"`
-	Message      string           `json:"message,omitempty"`
+	// TraceID identifies the validation. It originates at simulation-service
+	// and is propagated unchanged; this service never mints one.
+	TraceID     string           `json:"traceId"`
+	RecoveryID  string           `json:"recoveryId"`
+	IncidentID  string           `json:"incidentId"`
+	ServiceName string           `json:"serviceName"`
+	Status      ValidationStatus `json:"status"`
+	Checks      []CheckResult    `json:"checks"`
+	Message     string           `json:"message,omitempty"`
 
 	ValidatedAt time.Time `json:"validatedAt"`
 

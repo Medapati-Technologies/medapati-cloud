@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -60,17 +61,25 @@ func (h *Handler) Health(c *gin.Context) {
 }
 
 type triggerValidationRequest struct {
-	IncidentID  string `json:"incidentId"`
-	ServiceName string `json:"serviceName"`
-	InitiatedBy string `json:"initiatedBy"`
+	TraceID         string `json:"traceId"`
+	RecoveryTraceID string `json:"recoveryTraceId"`
+	CorrelationID   string `json:"correlationId"`
+	IncidentID      string `json:"incidentId"`
+	ServiceName     string `json:"serviceName"`
+	Status          string `json:"status"`
+	InitiatedBy     string `json:"initiatedBy"`
 }
 
 // createValidationRequest is the body for POST /validations.
 type createValidationRequest struct {
-	RecoveryID  string `json:"recoveryId"`
-	IncidentID  string `json:"incidentId"`
-	ServiceName string `json:"serviceName"`
-	InitiatedBy string `json:"initiatedBy"`
+	TraceID         string `json:"traceId"`
+	RecoveryTraceID string `json:"recoveryTraceId"`
+	CorrelationID   string `json:"correlationId"`
+	RecoveryID      string `json:"recoveryId"`
+	IncidentID      string `json:"incidentId"`
+	ServiceName     string `json:"serviceName"`
+	Status          string `json:"status"`
+	InitiatedBy     string `json:"initiatedBy"`
 }
 
 // requestIDOf reads the request ID; a type assertion would panic without the middleware.
@@ -98,17 +107,25 @@ func (h *Handler) CreateValidation(c *gin.Context) {
 		return
 	}
 
+	// traceId identifies the record; this service may never mint one.
+	if body.TraceID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "traceId is required"})
+		return
+	}
+
 	payload := models.RecoveryPayload{
 		RecoveryID:  body.RecoveryID,
 		IncidentID:  body.IncidentID,
 		ServiceName: body.ServiceName,
+		TraceID:     body.RecoveryTraceID,
+		Status:      body.Status,
 		InitiatedBy: body.InitiatedBy,
 		RequestID:   requestIDOf(c),
 	}
 
-	validation, err := h.manager.RunValidation(payload, "", "")
+	validation, err := h.manager.RunValidation(payload, body.TraceID, body.CorrelationID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(statusForError(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -123,18 +140,24 @@ func (h *Handler) TriggerValidation(c *gin.Context) {
 	var body triggerValidationRequest
 	_ = c.ShouldBindJSON(&body) // optional body — empty is fine, defaults apply
 
+	if body.TraceID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "traceId is required"})
+		return
+	}
+
 	payload := models.RecoveryPayload{
 		RecoveryID:  recoveryID,
 		IncidentID:  body.IncidentID,
 		ServiceName: body.ServiceName,
+		TraceID:     body.RecoveryTraceID,
+		Status:      body.Status,
 		InitiatedBy: body.InitiatedBy,
 		RequestID:   requestIDOf(c),
 	}
 
-	// Manual trigger: no upstream TraceID, so this is persisted but not published.
-	validation, err := h.manager.RunValidation(payload, "", "")
+	validation, err := h.manager.RunValidation(payload, body.TraceID, body.CorrelationID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(statusForError(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -145,10 +168,10 @@ func (h *Handler) ListValidations(c *gin.Context) {
 	c.JSON(http.StatusOK, h.manager.ListValidations())
 }
 
+// GetValidation handles GET /validations/:traceId.
 func (h *Handler) GetValidation(c *gin.Context) {
 
-	id := c.Param("id")
-	validation, exists := h.manager.GetValidation(id)
+	validation, exists := h.manager.GetValidation(c.Param("traceId"))
 
 	if !exists {
 		c.JSON(http.StatusNotFound, gin.H{"error": "validation not found"})
@@ -169,4 +192,11 @@ func (h *Handler) GetValidationByRecoveryID(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, validation)
+}
+
+func statusForError(err error) int {
+	if errors.Is(err, validator.ErrMissingTraceID) {
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
 }

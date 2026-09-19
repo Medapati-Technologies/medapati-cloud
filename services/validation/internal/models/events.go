@@ -12,18 +12,22 @@ type RecoveryPayload struct {
 	IncidentID  string `json:"incidentId"`
 	ServiceName string `json:"serviceName"`
 	WorkflowID  string `json:"workflowId,omitempty"`
+	TraceID     string `json:"traceId,omitempty"`
+	Status      string `json:"status"`
+	Error       string `json:"error,omitempty"`
 	InitiatedBy string `json:"initiatedBy,omitempty"`
 	RequestID   string `json:"requestId,omitempty"`
 }
 
 // ValidationPayload fills the Payload field of the shared events.Event envelope.
 type ValidationPayload struct {
-	ValidationID string        `json:"validationId"`
-	RecoveryID   string        `json:"recoveryId"`
-	IncidentID   string        `json:"incidentId"`
-	ServiceName  string        `json:"serviceName"`
-	Status       string        `json:"status"` // "passed" or "failed"
-	Checks       []CheckResult `json:"checks"`
-	Message      string        `json:"message,omitempty"`
-	RequestID    string        `json:"requestId,omitempty"`
+	// TraceID is not repeated here: it already travels on the Event envelope,
+	// and consumers read it from there.
+	RecoveryID  string        `json:"recoveryId"`
+	IncidentID  string        `json:"incidentId"`
+	ServiceName string        `json:"serviceName"`
+	Status      string        `json:"status"` // "passed" or "failed"
+	Checks      []CheckResult `json:"checks"`
+	Message     string        `json:"message,omitempty"`
+	RequestID   string        `json:"requestId,omitempty"`
 }

@@ -9,7 +9,7 @@ import (
 // Storage defines the common interface for both Memory and Postgres stores.
 type Storage interface {
 	Save(v *models.Validation) error
-	Get(id string) (*models.Validation, bool)
+	Get(traceID string) (*models.Validation, bool)
 	GetAll() []*models.Validation
 	GetByRecoveryID(recoveryID string) (*models.Validation, bool)
 }
@@ -29,15 +29,15 @@ func (s *MemoryStore) Save(v *models.Validation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.validations[v.ValidationID] = v
+	s.validations[v.TraceID] = v
 	return nil
 }
 
-func (s *MemoryStore) Get(id string) (*models.Validation, bool) {
+func (s *MemoryStore) Get(traceID string) (*models.Validation, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	v, exists := s.validations[id]
+	v, exists := s.validations[traceID]
 	return v, exists
 }
 
