@@ -2,134 +2,195 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/medapati-cloud/medapati-cloud/services/incident/engine"
+	"github.com/medapati-cloud/medapati-cloud/services/incident/internal/nats"
 	"github.com/medapati-cloud/medapati-cloud/services/incident/models"
 )
 
-// Handler holds the dependencies for our HTTP handlers
 type Handler struct {
-	Engine *engine.IncidentEngine
+	Engine    *engine.IncidentEngine
+	Publisher *nats.NatsPublisher
 }
 
-// NewHandler creates a new Handler instance
-func NewHandler(eng *engine.IncidentEngine) *Handler {
-	return &Handler{Engine: eng}
+func NewHandler(eng *engine.IncidentEngine, pub *nats.NatsPublisher) *Handler {
+	return &Handler{
+		Engine:    eng,
+		Publisher: pub,
+	}
 }
 
-// --- Helper to send JSON responses ---
-func sendJSON(w http.ResponseWriter, status int, data interface{}) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(data)
+func extractIncidentID(path string) string {
+	path = strings.TrimPrefix(path, "/api/v1/incidents/")
+	path = strings.TrimSuffix(path, "/")
+	path = strings.TrimSuffix(path, "/state")
+	path = strings.TrimSuffix(path, "/evidence")
+	return strings.TrimSpace(path)
 }
 
-func sendError(w http.ResponseWriter, status int, message string) {
-	sendJSON(w, status, map[string]string{"error": message})
-}
-
-// --- API ENDPOINTS ---
-
-// 1. POST /api/v1/incidents (Create Incident)
 func (h *Handler) CreateIncident(w http.ResponseWriter, r *http.Request) {
-	var event models.CorrelationEvent
-	if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
-		sendError(w, http.StatusBadRequest, "Invalid JSON payload")
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
-	// Basic validation per TraceID PDF
-	if event.TraceID == "" {
-		sendError(w, http.StatusBadRequest, "traceId is required")
+	var req models.CorrelationEvent
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error": "invalid JSON body"}`, http.StatusBadRequest)
 		return
 	}
-
-	incident := h.Engine.CreateIncident(event)
-	sendJSON(w, http.StatusCreated, incident)
+	incident := h.Engine.CreateIncident(req)
+	if h.Publisher != nil {
+		if err := h.Publisher.PublishIncidentCreated(incident); err != nil {
+			fmt.Printf("⚠️ Failed to publish incident.created: %v\n", err)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(incident)
 }
 
-// 2. GET /api/v1/incidents (Get All)
 func (h *Handler) GetAllIncidents(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	incidents := h.Engine.GetAllIncidents()
-	if incidents == nil {
-		incidents = []models.Incident{} // Return empty array instead of null
-	}
-	sendJSON(w, http.StatusOK, incidents)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(incidents)
 }
 
-// 3. GET /api/v1/incidents/{id} (Get One) & Evidence Routes
 func (h *Handler) GetIncidentByID(w http.ResponseWriter, r *http.Request) {
-	// Extract ID from URL (e.g., /api/v1/incidents/inc-123)
-	id := strings.TrimPrefix(r.URL.Path, "/api/v1/incidents/")
-
-	// Check if it's an evidence request
-	if strings.HasSuffix(id, "/evidence") {
-		h.handleGetEvidence(w, r, strings.TrimSuffix(id, "/evidence"))
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
-	incident, err := h.Engine.GetIncident(id)
+	incidentID := extractIncidentID(r.URL.Path)
+	if incidentID == "" {
+		http.Error(w, `{"error": "incident ID is required"}`, http.StatusBadRequest)
+		return
+	}
+	incident, err := h.Engine.GetIncident(incidentID)
 	if err != nil {
-		sendError(w, http.StatusNotFound, err.Error())
+		http.Error(w, `{"error": "incident not found"}`, http.StatusNotFound)
 		return
 	}
-	sendJSON(w, http.StatusOK, incident)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(incident)
 }
 
-// 4. PATCH /api/v1/incidents/{id}/state (Transition State)
 func (h *Handler) TransitionState(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/v1/incidents/")
-	id = strings.TrimSuffix(id, "/state")
-
+	if r.Method != http.MethodPatch {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	incidentID := extractIncidentID(r.URL.Path)
+	if incidentID == "" {
+		http.Error(w, `{"error": "incident ID is required"}`, http.StatusBadRequest)
+		return
+	}
 	var req struct {
-		NewState models.IncidentState `json:"newState"`
+		NewState string `json:"newState"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		sendError(w, http.StatusBadRequest, "Invalid JSON payload")
+		http.Error(w, `{"error": "invalid JSON body"}`, http.StatusBadRequest)
 		return
 	}
-
-	if err := h.Engine.TransitionState(id, req.NewState); err != nil {
-		sendError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	sendJSON(w, http.StatusOK, map[string]string{"status": "state updated"})
-}
-
-// 5. POST /api/v1/incidents/{id}/evidence (Add Evidence)
-func (h *Handler) AddEvidence(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/v1/incidents/")
-	id = strings.TrimSuffix(id, "/evidence")
-
-	var evidence models.EvidenceItem
-	if err := json.NewDecoder(r.Body).Decode(&evidence); err != nil {
-		sendError(w, http.StatusBadRequest, "Invalid JSON payload")
-		return
-	}
-
-	// Auto-fill timestamp if missing
-	if evidence.Timestamp.IsZero() {
-		evidence.Timestamp = time.Now()
-	}
-
-	if err := h.Engine.AddEvidence(id, evidence); err != nil {
-		sendError(w, http.StatusNotFound, err.Error())
-		return
-	}
-
-	sendJSON(w, http.StatusCreated, evidence)
-}
-
-// Helper for GET /evidence
-func (h *Handler) handleGetEvidence(w http.ResponseWriter, r *http.Request, id string) {
-	incident, err := h.Engine.GetIncident(id)
+	err := h.Engine.TransitionState(incidentID, models.IncidentState(req.NewState))
 	if err != nil {
-		sendError(w, http.StatusNotFound, err.Error())
+		http.Error(w, `{"error": "`+err.Error()+`"}`, http.StatusBadRequest)
 		return
 	}
-	sendJSON(w, http.StatusOK, incident.Evidence)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{
+		"status":     "state updated",
+		"incidentId": incidentID,
+		"newState":   req.NewState,
+	})
+}
+
+func (h *Handler) AddEvidence(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	incidentID := extractIncidentID(r.URL.Path)
+	if incidentID == "" {
+		http.Error(w, `{"error": "incident ID is required"}`, http.StatusBadRequest)
+		return
+	}
+	var req struct {
+		DetectionID string                 `json:"detectionId"`
+		MetricData  map[string]interface{} `json:"metricData"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error": "invalid JSON body"}`, http.StatusBadRequest)
+		return
+	}
+	evidence := models.EvidenceItem{
+		ID:          fmt.Sprintf("evd-%d", time.Now().UnixNano()),
+		DetectionID: req.DetectionID,
+		Source:      "detection-service",
+		Timestamp:   time.Now().UTC(),
+		MetricData:  req.MetricData,
+	}
+	err := h.Engine.AddEvidence(incidentID, evidence)
+	if err != nil {
+		http.Error(w, `{"error": "`+err.Error()+`"}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(evidence)
+}
+
+func (h *Handler) GetEvidence(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	incidentID := extractIncidentID(r.URL.Path)
+	if incidentID == "" {
+		http.Error(w, `{"error": "incident ID is required"}`, http.StatusBadRequest)
+		return
+	}
+	incident, err := h.Engine.GetIncident(incidentID)
+	if err != nil {
+		http.Error(w, `{"error": "incident not found"}`, http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(incident.Evidence)
+}
+
+func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/incidents", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			h.CreateIncident(w, r)
+		} else if r.Method == http.MethodGet {
+			h.GetAllIncidents(w, r)
+		} else {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+	mux.HandleFunc("/api/v1/incidents/", func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		if strings.HasSuffix(path, "/state") {
+			h.TransitionState(w, r)
+		} else if strings.HasSuffix(path, "/evidence") {
+			if r.Method == http.MethodPost {
+				h.AddEvidence(w, r)
+			} else if r.Method == http.MethodGet {
+				h.GetEvidence(w, r)
+			} else {
+				http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			}
+		} else {
+			h.GetIncidentByID(w, r)
+		}
+	})
 }

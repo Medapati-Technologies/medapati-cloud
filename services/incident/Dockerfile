@@ -25,7 +25,7 @@ WORKDIR /app
 COPY --from=builder /app/incident-service .
 
 # Expose service port
-EXPOSE 8080
+EXPOSE 8005
 
 # Start the service
 CMD ["./incident-service"]
