@@ -1,85 +1,126 @@
 package events
 
 import (
-	"encoding/json"
 	"fmt"
-	"time"
+	"log/slog"
 
 	sharedevents "github.com/medapati-cloud/medapati-cloud/pkg/events"
+	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/models"
-	"github.com/nats-io/nats.go"
 )
 
-const recoverySubject = "events.recovery"
-const recoveryCommandSubject = "events.recovery.command"
+const RecoverySource = "recovery-service"
 
 type Publisher struct {
-	connection *nats.Conn
+	nc *sharednats.Client
 }
 
-func NewPublisher(connection *nats.Conn) *Publisher {
-	return &Publisher{connection: connection}
-}
-
-func (p *Publisher) PublishStarted(recovery *models.Recovery) error {
-	return p.publish(recovery, "RecoveryStarted")
-}
-
-func (p *Publisher) PublishCompleted(recovery *models.Recovery) error {
-	return p.publish(recovery, "RecoveryCompleted")
-}
-
-func (p *Publisher) PublishRecoveryCommand(workflowID, incidentID, correlationID string) error {
-	if p == nil || p.connection == nil {
-		return fmt.Errorf("NATS connection is required")
+func NewPublisher(
+	nc *sharednats.Client,
+) *Publisher {
+	return &Publisher{
+		nc: nc,
 	}
-	event := sharedevents.Event{
-		EventID:       fmt.Sprintf("recovery-command-%d", time.Now().UnixNano()),
-		EventType:     "RecoveryRequested",
-		Timestamp:     time.Now().UTC(),
-		Source:        "recovery-service",
-		CorrelationID: correlationID,
-		Payload: map[string]string{
-			"action":      "retry_workflow",
-			"workflow_id": workflowID,
-			"incident_id": incidentID,
-		},
+}
+
+// PublishStarted publishes the RecoveryStarted event.
+func (p *Publisher) PublishStarted(
+	recovery *models.Recovery,
+) error {
+	return p.publish(
+		recovery,
+		sharedevents.EventTypeRecoveryStarted,
+	)
+}
+
+// PublishCompleted publishes the RecoveryCompleted event.
+func (p *Publisher) PublishCompleted(
+	recovery *models.Recovery,
+) error {
+	return p.publish(
+		recovery,
+		sharedevents.EventTypeRecoveryCompleted,
+	)
+}
+
+// publish builds and publishes a recovery lifecycle event.
+func (p *Publisher) publish(
+	recovery *models.Recovery,
+	eventType string,
+) error {
+
+	if recovery == nil {
+		return fmt.Errorf(
+			"recovery is required to publish %s",
+			eventType,
+		)
 	}
-	data, err := json.Marshal(event)
+
+	if p == nil || p.nc == nil {
+		return fmt.Errorf(
+			"NATS connection is required to publish %s",
+			eventType,
+		)
+	}
+
+	payload := models.RecoveryPayload{
+		RecoveryID:    recovery.RecoveryID,
+		WorkflowID:    recovery.WorkflowID,
+		IncidentID:    recovery.IncidentID,
+		ServiceName:   recovery.ServiceName,
+		TraceID:       recovery.TraceID,
+		CorrelationID: recovery.CorrelationID,
+		Action:        recovery.Action,
+		Target:        recovery.Target,
+		Status:        recovery.Status,
+		Attempt:       recovery.Attempt,
+		Error:         recovery.Error,
+	}
+
+	event, err := sharedevents.New(
+		eventType,
+		RecoverySource,
+		recovery.TraceID,
+		recovery.CorrelationID,
+		payload,
+	)
+
 	if err != nil {
-		return fmt.Errorf("marshal recovery command: %w", err)
+		return fmt.Errorf(
+			"build %s event: %w",
+			eventType,
+			err,
+		)
 	}
-	if err := p.connection.Publish(recoveryCommandSubject, data); err != nil {
-		return fmt.Errorf("publish recovery command: %w", err)
+
+	// Resolve the subject from the shared event registry.
+	// Do not hard-code a NATS subject here.
+	subject, registered := sharedevents.SubjectForEventType(
+		eventType,
+	)
+
+	if !registered {
+		return fmt.Errorf(
+			"event type %q is not registered in pkg/events",
+			eventType,
+		)
 	}
+
+	if err := p.nc.Publish(subject, event); err != nil {
+		return fmt.Errorf(
+			"publish %s to %s: %w",
+			eventType,
+			subject,
+			err,
+		)
+	}
+
+	slog.Info(
+		"recovery event published",
+		"eventType", eventType,
+		"subject", subject,
+		"recoveryId", recovery.RecoveryID,
+	)
+
 	return nil
-}
-
-func (p *Publisher) publish(recovery *models.Recovery, eventType string) error {
-	event := buildEvent(recovery, eventType)
-	data, err := json.Marshal(event)
-	if err != nil {
-		return fmt.Errorf("marshal %s event: %w", eventType, err)
-	}
-	return p.connection.Publish(recoverySubject, data)
-}
-
-func buildEvent(recovery *models.Recovery, eventType string) sharedevents.Event {
-	correlationID := recovery.CorrelationID
-	if correlationID == "" {
-		correlationID = recovery.WorkflowID
-	}
-	return sharedevents.Event{
-		EventID:       fmt.Sprintf("recovery-%d", time.Now().UnixNano()),
-		EventType:     eventType,
-		Timestamp:     time.Now().UTC(),
-		Source:        "recovery-service",
-		CorrelationID: correlationID,
-		Payload: map[string]string{
-			"recovery_id": recovery.RecoveryID,
-			"workflow_id": recovery.WorkflowID,
-			"incident_id": recovery.IncidentID,
-			"status":      recovery.Status,
-		},
-	}
 }

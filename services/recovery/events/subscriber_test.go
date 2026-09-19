@@ -1,36 +1,216 @@
 package events
 
 import (
+	"encoding/json"
 	"testing"
 
 	sharedevents "github.com/medapati-cloud/medapati-cloud/pkg/events"
 )
 
-func TestDecodeWorkflowStarted(t *testing.T) {
-	payload, err := DecodeWorkflowStarted(sharedevents.Event{
-		EventType: "WorkflowStarted",
-		Payload: map[string]string{
-			"workflow_id": "workflow-1",
-			"incident_id": "incident-1",
-		},
-	})
+func workflowEvent(
+	t *testing.T,
+	payload any,
+) sharedevents.Event {
+
+	t.Helper()
+
+	event, err := sharedevents.New(
+		sharedevents.EventTypeWorkflowStarted,
+		"workflow-service",
+		"trace-1",
+		"corr-1",
+		payload,
+	)
+
 	if err != nil {
-		t.Fatalf("DecodeWorkflowStarted returned error: %v", err)
+		t.Fatalf("build event: %v", err)
 	}
-	if payload.WorkflowID != "workflow-1" || payload.IncidentID != "incident-1" {
-		t.Fatalf("payload = %+v", payload)
+
+	return event
+}
+
+func TestDecodeWorkflowStarted_ReadsPayloadFields(
+	t *testing.T,
+) {
+	event := workflowEvent(
+		t,
+		map[string]string{
+			"workflowId": "wf-1",
+			"incidentId": "inc-1",
+			"action":     "restart_service",
+			"target":     "payments",
+		},
+	)
+
+	payload, err := DecodeWorkflowStarted(event)
+
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+
+	if payload.WorkflowID != "wf-1" {
+		t.Errorf(
+			"workflowId not decoded: %q",
+			payload.WorkflowID,
+		)
+	}
+
+	if payload.IncidentID != "inc-1" {
+		t.Errorf(
+			"incidentId not decoded: %q",
+			payload.IncidentID,
+		)
+	}
+
+	if payload.Action != "restart_service" {
+		t.Errorf(
+			"action not decoded: %q",
+			payload.Action,
+		)
+	}
+
+	if payload.Target != "payments" {
+		t.Errorf(
+			"target not decoded: %q",
+			payload.Target,
+		)
 	}
 }
 
-func TestDecodeWorkflowStartedRejectsInvalidEvents(t *testing.T) {
-	tests := []sharedevents.Event{
-		{EventType: "OtherEvent", Payload: map[string]string{}},
-		{EventType: "WorkflowStarted", Payload: map[string]string{"incident_id": "incident-1"}},
-		{EventType: "WorkflowStarted", Payload: "invalid"},
+func TestDecodeWorkflowStarted_HandlesInterfacePayload(
+	t *testing.T,
+) {
+	event := workflowEvent(
+		t,
+		map[string]interface{}{
+			"workflowId": "wf-1",
+			"incidentId": "inc-1",
+			"action":     "restart_service",
+			"target":     "payments",
+		},
+	)
+
+	payload, err := DecodeWorkflowStarted(event)
+
+	if err != nil {
+		t.Fatalf(
+			"interface payload should decode: %v",
+			err,
+		)
 	}
-	for _, event := range tests {
-		if _, err := DecodeWorkflowStarted(event); err == nil {
-			t.Fatalf("DecodeWorkflowStarted accepted invalid event: %+v", event)
-		}
+
+	if payload.WorkflowID != "wf-1" {
+		t.Errorf(
+			"wrong workflowId: %q",
+			payload.WorkflowID,
+		)
+	}
+}
+
+func TestDecodeWorkflowStarted_RejectsMissingWorkflowID(
+	t *testing.T,
+) {
+	event := workflowEvent(
+		t,
+		map[string]string{
+			"incidentId": "inc-1",
+			"action":     "restart_service",
+			"target":     "payments",
+		},
+	)
+
+	if _, err := DecodeWorkflowStarted(event); err == nil {
+		t.Error("expected missing workflowId error")
+	}
+}
+
+func TestDecodeWorkflowStarted_RejectsMissingIncidentID(
+	t *testing.T,
+) {
+	event := workflowEvent(
+		t,
+		map[string]string{
+			"workflowId": "wf-1",
+			"action":     "restart_service",
+			"target":     "payments",
+		},
+	)
+
+	if _, err := DecodeWorkflowStarted(event); err == nil {
+		t.Error("expected missing incidentId error")
+	}
+}
+
+func TestDecodeWorkflowStarted_RejectsMissingAction(
+	t *testing.T,
+) {
+	event := workflowEvent(
+		t,
+		map[string]string{
+			"workflowId": "wf-1",
+			"incidentId": "inc-1",
+			"target":     "payments",
+		},
+	)
+
+	if _, err := DecodeWorkflowStarted(event); err == nil {
+		t.Error("expected missing action error")
+	}
+}
+
+func TestDecodeWorkflowStarted_RejectsMissingTarget(
+	t *testing.T,
+) {
+	event := workflowEvent(
+		t,
+		map[string]string{
+			"workflowId": "wf-1",
+			"incidentId": "inc-1",
+			"action":     "restart_service",
+		},
+	)
+
+	if _, err := DecodeWorkflowStarted(event); err == nil {
+		t.Error("expected missing target error")
+	}
+}
+
+func TestDecodeWorkflowStarted_RejectsWrongEventType(
+	t *testing.T,
+) {
+	event := workflowEvent(
+		t,
+		map[string]string{
+			"workflowId": "wf-1",
+			"incidentId": "inc-1",
+			"action":     "restart_service",
+			"target":     "payments",
+		},
+	)
+
+	event.EventType = sharedevents.EventTypeRecoveryCompleted
+
+	if _, err := DecodeWorkflowStarted(event); err == nil {
+		t.Error("non-WorkflowStarted event must be rejected")
+	}
+}
+
+func TestDecodeWorkflowStarted_RejectsMalformedPayload(
+	t *testing.T,
+) {
+	event := workflowEvent(
+		t,
+		map[string]string{
+			"workflowId": "wf-1",
+			"incidentId": "inc-1",
+			"action":     "restart_service",
+			"target":     "payments",
+		},
+	)
+
+	event.Payload = json.RawMessage(`"not an object"`)
+
+	if _, err := DecodeWorkflowStarted(event); err == nil {
+		t.Error("malformed payload must be rejected")
 	}
 }

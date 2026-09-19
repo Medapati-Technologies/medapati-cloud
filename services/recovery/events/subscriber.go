@@ -6,61 +6,124 @@ import (
 	"strings"
 
 	sharedevents "github.com/medapati-cloud/medapati-cloud/pkg/events"
-	"github.com/nats-io/nats.go"
+	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 )
 
-const workflowSubject = "events.workflow"
-
+// WorkflowStartedPayload is the payload Recovery receives from Workflow.
+//
+// Required fields:
+//
+//   workflowId
+//   incidentId
+//   action
+//   target
+//
+// TraceID and CorrelationID are taken from the event envelope.
 type WorkflowStartedPayload struct {
-	WorkflowID string `json:"workflow_id"`
-	IncidentID string `json:"incident_id"`
+	WorkflowID string `json:"workflowId"`
+	IncidentID string `json:"incidentId"`
+	Action     string `json:"action"`
+	Target     string `json:"target"`
 }
 
-func DecodeWorkflowStarted(event sharedevents.Event) (WorkflowStartedPayload, error) {
-	if event.EventType != "WorkflowStarted" {
-		return WorkflowStartedPayload{}, fmt.Errorf("unexpected event type %q", event.EventType)
+// DecodeWorkflowStarted decodes the WorkflowStarted event payload.
+func DecodeWorkflowStarted(
+	event sharedevents.Event,
+) (WorkflowStartedPayload, error) {
+
+	if event.EventType != sharedevents.EventTypeWorkflowStarted {
+		return WorkflowStartedPayload{}, fmt.Errorf(
+			"unexpected event type %q",
+			event.EventType,
+		)
 	}
 
-	payload, err := json.Marshal(event.Payload)
+	// Event.Payload is interface{}, not []byte.
+	// Convert it to JSON before unmarshalling.
+	payloadBytes, err := json.Marshal(event.Payload)
 	if err != nil {
-		return WorkflowStartedPayload{}, fmt.Errorf("marshal WorkflowStarted payload: %w", err)
+		return WorkflowStartedPayload{}, fmt.Errorf(
+			"marshal WorkflowStarted payload: %w",
+			err,
+		)
 	}
 
-	var data WorkflowStartedPayload
-	if err := json.Unmarshal(payload, &data); err != nil {
-		return WorkflowStartedPayload{}, fmt.Errorf("decode WorkflowStarted payload: %w", err)
+	var payload WorkflowStartedPayload
+
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return WorkflowStartedPayload{}, fmt.Errorf(
+			"decode WorkflowStarted payload: %w",
+			err,
+		)
 	}
-	if strings.TrimSpace(data.WorkflowID) == "" {
-		return WorkflowStartedPayload{}, fmt.Errorf("WorkflowStarted payload is missing workflow_id")
+
+	if strings.TrimSpace(payload.WorkflowID) == "" {
+		return WorkflowStartedPayload{}, fmt.Errorf(
+			"WorkflowStarted payload is missing workflowId",
+		)
 	}
-	if strings.TrimSpace(data.IncidentID) == "" {
-		return WorkflowStartedPayload{}, fmt.Errorf("WorkflowStarted payload is missing incident_id")
+
+	if strings.TrimSpace(payload.IncidentID) == "" {
+		return WorkflowStartedPayload{}, fmt.Errorf(
+			"WorkflowStarted payload is missing incidentId",
+		)
 	}
-	return data, nil
+
+	if strings.TrimSpace(payload.Action) == "" {
+		return WorkflowStartedPayload{}, fmt.Errorf(
+			"WorkflowStarted payload is missing action",
+		)
+	}
+
+	if strings.TrimSpace(payload.Target) == "" {
+		return WorkflowStartedPayload{}, fmt.Errorf(
+			"WorkflowStarted payload is missing target",
+		)
+	}
+
+	return payload, nil
 }
 
+// SubscribeToWorkflowEvents consumes WorkflowStarted from Workflow Service.
+//
+// The subject is obtained from the shared event registry instead of
+// hard-coding a subject name.
 func SubscribeToWorkflowEvents(
-	connection *nats.Conn,
+	nc *sharednats.Client,
 	onWorkflowStarted func(sharedevents.Event),
-) (*nats.Subscription, error) {
-	subscription, err := connection.Subscribe(workflowSubject, func(message *nats.Msg) {
-		var event sharedevents.Event
-		if err := json.Unmarshal(message.Data, &event); err != nil {
-			return
-		}
-		if _, err := DecodeWorkflowStarted(event); err != nil {
-			return
-		}
-		onWorkflowStarted(event)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("subscribe to %s: %w", workflowSubject, err)
+) error {
+
+	if nc == nil {
+		return fmt.Errorf(
+			"recovery: NATS client is required to subscribe",
+		)
 	}
-	if err := connection.Flush(); err != nil {
-		return nil, fmt.Errorf("activate %s subscription: %w", workflowSubject, err)
+
+	if onWorkflowStarted == nil {
+		return fmt.Errorf(
+			"recovery: workflow event handler is required",
+		)
 	}
-	if err := connection.LastError(); err != nil {
-		return nil, fmt.Errorf("activate %s subscription: %w", workflowSubject, err)
+
+	subject, registered := sharedevents.SubjectForEventType(
+		sharedevents.EventTypeWorkflowStarted,
+	)
+
+	if !registered {
+		return fmt.Errorf(
+			"event type %q is not registered in pkg/events",
+			sharedevents.EventTypeWorkflowStarted,
+		)
 	}
-	return subscription, nil
+
+	return nc.Subscribe(
+		subject,
+		func(event sharedevents.Event) {
+			if event.EventType != sharedevents.EventTypeWorkflowStarted {
+				return
+			}
+
+			onWorkflowStarted(event)
+		},
+	)
 }

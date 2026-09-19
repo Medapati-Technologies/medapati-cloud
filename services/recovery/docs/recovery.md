@@ -1,8 +1,12 @@
 # Recovery Service
 
+The Recovery Service executes recovery actions selected by the
+Workflow Service and publishes the recovery result for downstream
+Validation.
+
 ## Port
 
-8088
+8008
 
 ## Health Endpoint
 
@@ -10,44 +14,7 @@ GET /health
 
 Response:
 
-{"status":"ok"}
-
-## Input Event
-
-Subject:
-
-events.workflow
-
-Event:
-
-WorkflowStarted
-
-## Output Events
-
-Subject:
-
-events.recovery
-
-Events:
-
-RecoveryStarted
-RecoveryCompleted
-
-Recovery command subject:
-
-events.recovery.command
-
-Event:
-
-RecoveryRequested
-
-The command payload contains the workflow and incident IDs and uses the
-retry_workflow action.
-
-## Database Table
-
-recoveries
-
-## Event Source
-
-recovery-service
+```json
+{
+  "status": "ok"
+}

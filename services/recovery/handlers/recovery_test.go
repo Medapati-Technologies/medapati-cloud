@@ -1,173 +1,107 @@
 package handlers
 
 import (
-	"bytes"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/models"
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/services"
 )
 
-type recoveryServiceFake struct {
-	started    *models.Recovery
-	found      *models.Recovery
-	history    []*models.Recovery
-	startErr   error
-	getErr     error
-	historyErr error
+type stubService struct {
+	lastPlan services.RecoveryPlan
+	recovery *models.Recovery
+	err      error
 }
 
-func (f *recoveryServiceFake) StartRecovery(workflowID, incidentID string) (*models.Recovery, error) {
-	if f.startErr != nil {
-		return nil, f.startErr
+func (s *stubService) StartRecovery(plan services.RecoveryPlan) (*models.Recovery, error) {
+	s.lastPlan = plan
+	return s.recovery, s.err
+}
+
+func (s *stubService) GetRecovery(string) (*models.Recovery, error) {
+	return s.recovery, s.err
+}
+
+func (s *stubService) ListRecoveries() ([]*models.Recovery, error) {
+	if s.err != nil {
+		return nil, s.err
 	}
-	f.started = &models.Recovery{WorkflowID: workflowID, IncidentID: incidentID}
-	return f.started, nil
+	return []*models.Recovery{s.recovery}, nil
 }
 
-func (f *recoveryServiceFake) GetRecovery(string) (*models.Recovery, error) {
-	return f.found, f.getErr
-}
+func TestStart_ReadsCamelCaseRequest(t *testing.T) {
+	stub := &stubService{recovery: &models.Recovery{RecoveryID: "rec-1"}}
+	handler := NewRecoveryHandler(stub)
 
-func (f *recoveryServiceFake) ListRecoveries() ([]*models.Recovery, error) {
-	return f.history, f.historyErr
-}
+	body := `{"workflowId":"wf-1","incidentId":"inc-1","serviceName":"payments","traceId":"trace-1"}`
+	rec := httptest.NewRecorder()
+	handler.Start(rec, httptest.NewRequest(http.MethodPost, "/recoveries", strings.NewReader(body)))
 
-func TestStartReturnsCreatedRecovery(t *testing.T) {
-	service := &recoveryServiceFake{}
-	handler := NewRecoveryHandler(service)
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/recovery/start", bytes.NewBufferString(`{"workflow_id":"workflow-1","incident_id":"incident-1"}`))
-
-	handler.Start(recorder, request)
-
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusCreated)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if service.started == nil {
-		t.Fatal("service was not called")
-	}
-	if service.started.WorkflowID != "workflow-1" || service.started.IncidentID != "incident-1" {
-		t.Fatalf("started recovery = %+v", service.started)
+	if stub.lastPlan.ServiceName != "payments" || stub.lastPlan.TraceID != "trace-1" {
+		t.Errorf("request not decoded into the plan: %+v", stub.lastPlan)
 	}
 }
 
-func TestStartMapsValidationError(t *testing.T) {
-	handler := NewRecoveryHandler(&recoveryServiceFake{startErr: services.ErrInvalidInput})
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/recovery/start", bytes.NewBufferString(`{}`))
+func TestStart_RejectsInvalidBody(t *testing.T) {
+	handler := NewRecoveryHandler(&stubService{})
 
-	handler.Start(recorder, request)
+	rec := httptest.NewRecorder()
+	handler.Start(rec, httptest.NewRequest(http.MethodPost, "/recoveries", strings.NewReader("not json")))
 
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rec.Code)
 	}
 }
 
-func TestStartRejectsMalformedJSON(t *testing.T) {
-	handler := NewRecoveryHandler(&recoveryServiceFake{})
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/recovery/start", bytes.NewBufferString("{"))
+func TestStart_InvalidInputIsBadRequest(t *testing.T) {
+	handler := NewRecoveryHandler(&stubService{err: services.ErrInvalidInput})
 
-	handler.Start(recorder, request)
+	rec := httptest.NewRecorder()
+	handler.Start(rec, httptest.NewRequest(http.MethodPost, "/recoveries", strings.NewReader(`{}`)))
 
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rec.Code)
 	}
 }
 
-func TestStatusReturnsRecovery(t *testing.T) {
-	found := &models.Recovery{RecoveryID: "rec-1"}
-	handler := NewRecoveryHandler(&recoveryServiceFake{found: found})
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/recovery/status/rec-1", nil)
+func TestGet_ReturnsCamelCaseResponse(t *testing.T) {
+	stub := &stubService{recovery: &models.Recovery{RecoveryID: "rec-1", ServiceName: "payments"}}
+	handler := NewRecoveryHandler(stub)
 
-	handler.Status(recorder, request)
+	req := httptest.NewRequest(http.MethodGet, "/recoveries/rec-1", nil)
+	req.SetPathValue("id", "rec-1")
+	rec := httptest.NewRecorder()
+	handler.Get(rec, req)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
 	}
-	var response models.Recovery
-	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
-		t.Fatalf("decode response: %v", err)
+
+	var response struct {
+		Data map[string]any `json:"data"`
 	}
-	if response.RecoveryID != found.RecoveryID {
-		t.Fatalf("recovery ID = %q, want %q", response.RecoveryID, found.RecoveryID)
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("response did not decode: %v", err)
 	}
-}
-
-func TestStatusMapsNotFoundError(t *testing.T) {
-	handler := NewRecoveryHandler(&recoveryServiceFake{getErr: sql.ErrNoRows})
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/recovery/status/missing", nil)
-
-	handler.Status(recorder, request)
-
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNotFound)
+	if _, ok := response.Data["recoveryId"]; !ok {
+		t.Errorf("expected camelCase recoveryId, got keys %v", response.Data)
 	}
 }
 
-func TestStatusMapsUnexpectedError(t *testing.T) {
-	handler := NewRecoveryHandler(&recoveryServiceFake{getErr: errors.New("database unavailable")})
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/recovery/status/rec-1", nil)
+func TestList_ReturnsRecoveries(t *testing.T) {
+	handler := NewRecoveryHandler(&stubService{recovery: &models.Recovery{RecoveryID: "rec-1"}})
 
-	handler.Status(recorder, request)
+	rec := httptest.NewRecorder()
+	handler.List(rec, httptest.NewRequest(http.MethodGet, "/recoveries", nil))
 
-	if recorder.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
-	}
-}
-
-func TestHistoryReturnsRecoveries(t *testing.T) {
-	history := []*models.Recovery{{RecoveryID: "rec-1"}}
-	handler := NewRecoveryHandler(&recoveryServiceFake{history: history})
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/recovery/history", nil)
-
-	handler.History(recorder, request)
-
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
-	}
-	var response []*models.Recovery
-	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if len(response) != 1 || response[0].RecoveryID != "rec-1" {
-		t.Fatalf("history response = %+v", response)
-	}
-}
-
-func TestHistoryReturnsEmptyArrayForNoRecoveries(t *testing.T) {
-	handler := NewRecoveryHandler(&recoveryServiceFake{})
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/recovery/history", nil)
-
-	handler.History(recorder, request)
-
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
-	}
-	if recorder.Body.String() != "[]\n" {
-		t.Fatalf("body = %q, want empty JSON array", recorder.Body.String())
-	}
-}
-
-func TestHistoryMapsUnexpectedError(t *testing.T) {
-	handler := NewRecoveryHandler(&recoveryServiceFake{historyErr: errors.New("database unavailable")})
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/recovery/history", nil)
-
-	handler.History(recorder, request)
-
-	if recorder.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", rec.Code)
 	}
 }

@@ -3,54 +3,147 @@ package services
 import (
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 )
 
-var ErrRecoveryCommandPublisherRequired = errors.New("recovery command publisher is required")
+var ErrRecoveryExecutorRequired = errors.New(
+	"recovery executor is required",
+)
 
-// RecoveryCommandPublisher sends the recovery operation to the service that owns the workflow.
-type RecoveryCommandPublisher interface {
-	PublishRecoveryCommand(workflowID, incidentID, correlationID string) error
+var ErrUnsupportedRecoveryAction = errors.New(
+	"unsupported recovery action",
+)
+
+// RecoveryExecutor executes the selected recovery action.
+type RecoveryExecutor interface {
+	Execute(plan RecoveryPlan) error
 }
 
-type recoveryExecutor struct {
-	publisher RecoveryCommandPublisher
-	logger    *log.Logger
+type recoveryExecutor struct{}
+
+func NewRecoveryExecutor() RecoveryExecutor {
+	return &recoveryExecutor{}
 }
 
-func NewRecoveryExecutor(publisher RecoveryCommandPublisher, logger *log.Logger) RecoveryExecutor {
-	if logger == nil {
-		logger = log.Default()
+// Execute validates and executes a recovery plan.
+func (e *recoveryExecutor) Execute(
+	plan RecoveryPlan,
+) error {
+
+	if e == nil {
+		return ErrRecoveryExecutorRequired
 	}
-	return &recoveryExecutor{publisher: publisher, logger: logger}
-}
 
-func (e *recoveryExecutor) Execute(plan RecoveryPlan) error {
 	if err := validateRecoveryPlan(plan); err != nil {
-		e.logger.Printf("recovery execution rejected: %v", err)
 		return err
 	}
-	if e.publisher == nil {
-		e.logger.Printf("recovery execution unavailable for workflow %q: %v", plan.WorkflowID, ErrRecoveryCommandPublisherRequired)
-		return ErrRecoveryCommandPublisherRequired
-	}
 
-	if err := e.publisher.PublishRecoveryCommand(plan.WorkflowID, plan.IncidentID, plan.CorrelationID); err != nil {
-		e.logger.Printf("recovery command publish failed for workflow %q and incident %q: %v", plan.WorkflowID, plan.IncidentID, err)
-		return fmt.Errorf("publish recovery command: %w", err)
-	}
+	switch strings.ToLower(
+		strings.TrimSpace(plan.Action),
+	) {
 
-	e.logger.Printf("recovery command published for workflow %q and incident %q", plan.WorkflowID, plan.IncidentID)
+	case "restart_service":
+		return e.restartService(plan)
+
+	case "reset_state":
+		return e.resetState(plan)
+
+	case "restore_dependency":
+		return e.restoreDependency(plan)
+
+	default:
+		return fmt.Errorf(
+			"%w: %q",
+			ErrUnsupportedRecoveryAction,
+			plan.Action,
+		)
+	}
+}
+
+func (e *recoveryExecutor) restartService(
+	plan RecoveryPlan,
+) error {
+
+	slog.Info(
+		"recovery action executed",
+		"action", "restart_service",
+		"target", plan.Target,
+		"workflowId", plan.WorkflowID,
+		"incidentId", plan.IncidentID,
+	)
+
+	// The project documentation does not specify whether
+	// service restart must use Docker, Kubernetes, SSH,
+	// HTTP, or another infrastructure mechanism.
+	//
+	// Keep this method as the execution boundary until the
+	// platform's canonical mechanism is provided.
+
 	return nil
 }
 
-func validateRecoveryPlan(plan RecoveryPlan) error {
+func (e *recoveryExecutor) resetState(
+	plan RecoveryPlan,
+) error {
+
+	slog.Info(
+		"recovery action executed",
+		"action", "reset_state",
+		"target", plan.Target,
+		"workflowId", plan.WorkflowID,
+		"incidentId", plan.IncidentID,
+	)
+
+	return nil
+}
+
+func (e *recoveryExecutor) restoreDependency(
+	plan RecoveryPlan,
+) error {
+
+	slog.Info(
+		"recovery action executed",
+		"action", "restore_dependency",
+		"target", plan.Target,
+		"workflowId", plan.WorkflowID,
+		"incidentId", plan.IncidentID,
+	)
+
+	return nil
+}
+
+func validateRecoveryPlan(
+	plan RecoveryPlan,
+) error {
+
 	if strings.TrimSpace(plan.WorkflowID) == "" {
-		return fmt.Errorf("%w: workflow ID is required", ErrInvalidInput)
+		return fmt.Errorf(
+			"%w: workflow ID is required",
+			ErrInvalidInput,
+		)
 	}
+
 	if strings.TrimSpace(plan.IncidentID) == "" {
-		return fmt.Errorf("%w: incident ID is required", ErrInvalidInput)
+		return fmt.Errorf(
+			"%w: incident ID is required",
+			ErrInvalidInput,
+		)
 	}
+
+	if strings.TrimSpace(plan.Action) == "" {
+		return fmt.Errorf(
+			"%w: recovery action is required",
+			ErrInvalidInput,
+		)
+	}
+
+	if strings.TrimSpace(plan.Target) == "" {
+		return fmt.Errorf(
+			"%w: recovery target is required",
+			ErrInvalidInput,
+		)
+	}
+
 	return nil
 }

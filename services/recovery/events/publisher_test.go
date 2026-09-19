@@ -6,38 +6,64 @@ import (
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/models"
 )
 
-func TestBuildRecoveryEventsUsesSharedContract(t *testing.T) {
-	recovery := &models.Recovery{
-		RecoveryID: "recovery-1",
-		WorkflowID: "workflow-1",
-		IncidentID: "incident-1",
-		Status:     "completed",
-	}
-	event := buildEvent(recovery, "RecoveryCompleted")
-	if event.EventType != "RecoveryCompleted" || event.Source != "recovery-service" {
-		t.Fatalf("event = %+v", event)
-	}
-	if event.CorrelationID != "workflow-1" {
-		t.Fatalf("correlation ID = %q", event.CorrelationID)
-	}
-	payload, ok := event.Payload.(map[string]string)
-	if !ok {
-		t.Fatalf("payload type = %T", event.Payload)
-	}
-	if payload["recovery_id"] != "recovery-1" || payload["workflow_id"] != "workflow-1" || payload["incident_id"] != "incident-1" || payload["status"] != "completed" {
-		t.Fatalf("payload = %+v", payload)
+func TestPublisher_PublishStarted_RejectsNilRecovery(
+	t *testing.T,
+) {
+	publisher := &Publisher{}
+
+	if err := publisher.PublishStarted(nil); err == nil {
+		t.Fatal("expected error for nil recovery")
 	}
 }
 
-func TestBuildRecoveryEventsPreservesCorrelationID(t *testing.T) {
+func TestPublisher_PublishCompleted_RejectsNilRecovery(
+	t *testing.T,
+) {
+	publisher := &Publisher{}
+
+	if err := publisher.PublishCompleted(nil); err == nil {
+		t.Fatal("expected error for nil recovery")
+	}
+}
+
+func TestPublisher_PublishStarted_RequiresNATS(
+	t *testing.T,
+) {
+	publisher := &Publisher{}
+
 	recovery := &models.Recovery{
-		RecoveryID:    "recovery-1",
-		WorkflowID:    "workflow-1",
-		CorrelationID: "correlation-1",
+		RecoveryID: "rec-1",
+		WorkflowID: "wf-1",
+		IncidentID: "inc-1",
+		TraceID:    "trace-1",
+		Action:     "restart_service",
+		Target:     "payments",
+		Status:     models.StatusRecovering,
+		Attempt:    1,
 	}
 
-	event := buildEvent(recovery, "RecoveryStarted")
-	if event.CorrelationID != "correlation-1" {
-		t.Fatalf("correlation ID = %q, want correlation-1", event.CorrelationID)
+	if err := publisher.PublishStarted(recovery); err == nil {
+		t.Fatal("expected error when NATS connection is missing")
+	}
+}
+
+func TestPublisher_PublishCompleted_RequiresNATS(
+	t *testing.T,
+) {
+	publisher := &Publisher{}
+
+	recovery := &models.Recovery{
+		RecoveryID: "rec-1",
+		WorkflowID: "wf-1",
+		IncidentID: "inc-1",
+		TraceID:    "trace-1",
+		Action:     "restart_service",
+		Target:     "payments",
+		Status:     models.StatusCompleted,
+		Attempt:    1,
+	}
+
+	if err := publisher.PublishCompleted(recovery); err == nil {
+		t.Fatal("expected error when NATS connection is missing")
 	}
 }
