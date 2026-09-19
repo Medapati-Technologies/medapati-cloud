@@ -2,7 +2,8 @@ package repository
 
 import (
 	"context"
-     "github.com/google/uuid"
+
+	"github.com/google/uuid"
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
 )
 
@@ -53,10 +54,11 @@ type WorkflowRepository interface {
 	// layer after every successful state transition.
 	AppendEvent(ctx context.Context, e *model.WorkflowEvent) error
 
-CreateBlueprint(ctx context.Context, blueprint *model.WorkflowBlueprint) error
+	CreateBlueprint(ctx context.Context, blueprint *model.WorkflowBlueprint) error
 
-GetBlueprintByID(ctx context.Context, blueprintID uuid.UUID) (*model.WorkflowBlueprint, error)
+	GetBlueprintByID(ctx context.Context, blueprintID uuid.UUID) (*model.WorkflowBlueprint, error)
 
-ListBlueprints(ctx context.Context) ([]*model.WorkflowBlueprint, error)
-UpdateStep(ctx context.Context, step *model.WorkflowStep) error
+	ListBlueprints(ctx context.Context) ([]*model.WorkflowBlueprint, error)
+	UpdateStep(ctx context.Context, step *model.WorkflowStep) error
+	UpdateResolutionReport(ctx context.Context, workflowID string, report []byte) error
 }

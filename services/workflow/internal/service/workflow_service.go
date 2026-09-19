@@ -349,63 +349,57 @@ func (s *workflowService) GenerateResolutionReport(
 		)
 	}
 
-	planOfAction := []model.POAStep{
-		{
-			StepOrder:      1,
-			Action:         "Assess incident impact",
-			Description:    "Review the reported severity, impact details, and affected services to establish the scope of the incident.",
-			Target:         affectedServices,
-			Reason:         "The impact assessment determines the recovery priority.",
-			ExpectedResult: "The affected services and incident scope are clearly identified.",
-			Status:         model.StepStatusPending,
-		},
-		{
-			StepOrder:      2,
-			Action:         "Execute recovery action",
-			Description:    "Trigger the configured recovery action through the Recovery Service for the affected service.",
-			Target:         affectedServices,
-			Reason:         "The affected service must be restored before downstream validation.",
-			ExpectedResult: "The affected service is restored and available.",
-			Status:         model.StepStatusPending,
-		},
-		{
-			StepOrder:      3,
-			Action:         "Verify recovered service health",
-			Description:    "Check the health and availability of the recovered service after recovery.",
-			Target:         affectedServices,
-			Reason:         "Recovery must be confirmed by service health verification.",
-			ExpectedResult: "The recovered service reports a healthy operational state.",
-			Status:         model.StepStatusPending,
-		},
-		{
-			StepOrder:      4,
-			Action:         "Verify Workflow connectivity",
-			Description:    "Confirm that Workflow can communicate with the recovered dependency and perform required operations.",
-			Target:         "workflow",
-			Reason:         "Dependency recovery must be followed by Workflow connectivity verification.",
-			ExpectedResult: "Workflow successfully communicates with the recovered dependency.",
-			Status:         model.StepStatusPending,
-		},
-		{
-			StepOrder:      5,
-			Action:         "Validate incident resolution",
-			Description:    "Run the required validation checks and confirm that the original incident condition is no longer present.",
-			Target:         w.IncidentID,
-			Reason:         "Validation prevents premature incident closure.",
-			ExpectedResult: "All required validation checks pass and the incident is ready for closure.",
-			Status:         model.StepStatusPending,
-		},
+	// Build the Plan of Action dynamically from the workflow steps.
+	planOfAction := make([]model.POAStep, 0, len(w.Steps))
+
+	for _, step := range w.Steps {
+		var input map[string]interface{}
+
+		if len(step.Input) > 0 {
+			_ = json.Unmarshal(step.Input, &input)
+		}
+
+		target := interface{}(nil)
+
+		if value, ok := input["target"]; ok {
+			target = value
+		}
+
+		description := fmt.Sprintf(
+			"Execute workflow step %d using the configured action.",
+			step.StepOrder,
+		)
+
+		reason := fmt.Sprintf(
+			"Execute the required action for workflow step %d.",
+			step.StepOrder,
+		)
+
+		expectedResult := fmt.Sprintf(
+			"Workflow step %d completes successfully.",
+			step.StepOrder,
+		)
+
+		planOfAction = append(planOfAction, model.POAStep{
+			StepOrder:      step.StepOrder,
+			Action:         step.ActionType,
+			Description:    description,
+			Target:         target,
+			Reason:         reason,
+			ExpectedResult: expectedResult,
+			Status:         step.Status,
+		})
 	}
 
 	expectedOutcome := "The affected service is restored, Workflow connectivity is verified, validation checks pass, and the incident is confirmed as resolved."
 
 	summary := fmt.Sprintf(
-		"%s-severity incident affecting %s. The Plan of Action covers impact assessment, recovery, service-health verification, Workflow connectivity verification, and final resolution validation.",
+		"%s-severity incident affecting %s. The Plan of Action covers the workflow steps derived from the incident, including their configured actions, targets, and execution status.",
 		severity,
 		joinStrings(affectedServices),
 	)
 
-	return &model.ResolutionReport{
+	report := &model.ResolutionReport{
 		WorkflowID:          w.ID,
 		IncidentID:          w.IncidentID,
 		CorrelationID:       w.CorrelationID,
@@ -419,7 +413,29 @@ func (s *workflowService) GenerateResolutionReport(
 		Summary:             summary,
 		StartedAt:           w.StartedAt,
 		CompletedAt:         w.CompletedAt,
-	}, nil
+	}
+
+	// Save the complete Workflow Resolution Report in PostgreSQL.
+	reportBytes, err := json.Marshal(report)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"service: encode resolution report: %w",
+			err,
+		)
+	}
+
+	if err := s.repo.UpdateResolutionReport(
+		ctx,
+		w.ID,
+		reportBytes,
+	); err != nil {
+		return nil, fmt.Errorf(
+			"service: save resolution report: %w",
+			err,
+		)
+	}
+
+	return report, nil
 }
 
 func joinStrings(values []string) string {
@@ -508,11 +524,13 @@ func (s *workflowService) publishCompleted(ctx context.Context, w *model.Workflo
 // stepsFromRequest converts request DTOs into domain steps.
 func stepsFromRequest(reqSteps []request.StepRequest) []model.WorkflowStep {
 	steps := make([]model.WorkflowStep, 0, len(reqSteps))
+
 	for _, sr := range reqSteps {
 		input := sr.Input
 		if input == nil {
 			input = json.RawMessage(`{}`)
 		}
+
 		steps = append(steps, model.WorkflowStep{
 			StepOrder:  sr.StepOrder,
 			ActionType: sr.ActionType,
@@ -520,6 +538,7 @@ func stepsFromRequest(reqSteps []request.StepRequest) []model.WorkflowStep {
 			Input:      input,
 		})
 	}
+
 	return steps
 }
 
@@ -537,22 +556,38 @@ func stepsFromRequest(reqSteps []request.StepRequest) []model.WorkflowStep {
 func buildDefaultSteps(payload ImpactCalculatedPayload) []model.WorkflowStep {
 	if len(payload.AffectedServices) == 0 {
 		return []model.WorkflowStep{{
-			StepOrder:  1,
-			ActionType: "trigger_recovery",
-			Status:     model.StepStatusPending,
-			Input:      json.RawMessage(`{}`),
+			StepOrder:      1,
+			ActionType:     "trigger_recovery",
+			Status:         model.StepStatusPending,
+			Description:    "Execute the required recovery action for the affected incident.",
+			Target:         json.RawMessage(`null`),
+			Reason:         "No specific affected service was provided, so a generic recovery step is created.",
+			ExpectedResult: "The affected service is restored successfully.",
+			Input:          json.RawMessage(`{}`),
 		}}
 	}
 
 	steps := make([]model.WorkflowStep, 0, len(payload.AffectedServices))
+
 	for i, svc := range payload.AffectedServices {
-		input, _ := json.Marshal(map[string]string{"action": "restart_service", "target": svc})
+		input, _ := json.Marshal(map[string]string{
+			"action": "restart_service",
+			"target": svc,
+		})
+
+		target, _ := json.Marshal(svc)
+
 		steps = append(steps, model.WorkflowStep{
-			StepOrder:  i + 1,
-			ActionType: "trigger_recovery",
-			Status:     model.StepStatusPending,
-			Input:      input,
+			StepOrder:      i + 1,
+			ActionType:     "trigger_recovery",
+			Status:         model.StepStatusPending,
+			Description:    fmt.Sprintf("Restart the affected service %s.", svc),
+			Target:         target,
+			Reason:         fmt.Sprintf("Service %s was identified as affected by the incident.", svc),
+			ExpectedResult: fmt.Sprintf("Service %s is restored and becomes operational.", svc),
+			Input:          input,
 		})
 	}
+
 	return steps
 }

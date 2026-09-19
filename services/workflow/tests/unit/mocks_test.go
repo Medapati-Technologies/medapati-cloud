@@ -129,13 +129,13 @@ func (m *mockRepository) AppendEvent(ctx context.Context, e *model.WorkflowEvent
 }
 
 func (m *mockRepository) GetBlueprintByID(
-    ctx context.Context,
-    blueprintID uuid.UUID,
+	ctx context.Context,
+	blueprintID uuid.UUID,
 ) (*model.WorkflowBlueprint, error) {
-    return nil, nil
+	return nil, nil
 }
 func (m *mockRepository) CreateBlueprint(ctx context.Context, blueprint *model.WorkflowBlueprint) error {
-    return nil
+	return nil
 }
 func (m *mockRepository) ListBlueprints(
 	ctx context.Context,
@@ -148,6 +148,14 @@ func (m *mockRepository) UpdateStep(
 ) error {
 	return nil
 }
+func (m *mockRepository) UpdateResolutionReport(
+	ctx context.Context,
+	workflowID string,
+	report []byte,
+) error {
+	return nil
+}
+
 // mockProducer is a minimal in-memory stand-in for
 // service.EventProducer -- records what would have been published so
 // tests can assert on it without a real NATS connection.

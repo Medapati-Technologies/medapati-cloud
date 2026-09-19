@@ -11,9 +11,13 @@ import (
 // StepRequest describes one action within a workflow's plan, as
 // supplied by a client on create/update.
 type StepRequest struct {
-	StepOrder  int             `json:"stepOrder"`
-	ActionType string          `json:"actionType"`
-	Input      json.RawMessage `json:"input,omitempty"`
+	StepOrder      int             `json:"stepOrder"`
+	ActionType     string          `json:"actionType"`
+	Description    string          `json:"description"`
+	Target         json.RawMessage `json:"target,omitempty"`
+	Reason         string          `json:"reason"`
+	ExpectedResult string          `json:"expectedResult"`
+	Input          json.RawMessage `json:"input,omitempty"`
 }
 
 // CreateWorkflowRequest is the body of POST /api/v1/workflows.

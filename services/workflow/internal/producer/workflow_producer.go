@@ -49,7 +49,6 @@ type stepPayload struct {
 }
 
 type workflowStartedPayload struct {
-	WorkflowID    string        `json:"workflowId"`
 	IncidentID    string        `json:"incidentId"`
 	Name          string        `json:"name"`
 	TriggerSource string        `json:"triggerSource"`
@@ -63,7 +62,6 @@ type workflowStartedPayload struct {
 // Shared Keywords, Variables & Contracts Reference.
 func (p *natsProducer) PublishWorkflowStarted(ctx context.Context, w *model.Workflow) error {
 	payload := workflowStartedPayload{
-		WorkflowID:    w.ID,
 		IncidentID:    w.IncidentID,
 		Name:          w.Name,
 		TriggerSource: w.TriggerSource,
@@ -99,7 +97,6 @@ type stepSummary struct {
 }
 
 type workflowCompletedPayload struct {
-	WorkflowID   string        `json:"workflowId"`
 	IncidentID   string        `json:"incidentId"`
 	Status       string        `json:"status"`
 	StartedAt    *time.Time    `json:"startedAt"`
@@ -122,7 +119,6 @@ func (p *natsProducer) PublishWorkflowCompleted(ctx context.Context, w *model.Wo
 	}
 
 	payload := workflowCompletedPayload{
-		WorkflowID:   w.ID,
 		IncidentID:   w.IncidentID,
 		Status:       string(w.Status),
 		StartedAt:    w.StartedAt,

@@ -66,55 +66,46 @@ func (r *postgresWorkflowRepository) Create(ctx context.Context, w *model.Workfl
 // insertSteps writes each step and reads its generated ID back. It
 // takes a *sql.Tx so it can participate in the caller's transaction
 // (used by both Create and ReplaceSteps).
-func insertSteps(ctx context.Context, tx *sql.Tx, workflowID string, steps []model.WorkflowStep) error {
-	const insertStep = `
-		INSERT INTO workflow_steps
-			(id, workflow_id, step_order, action_type, status, input, output)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`
 
-	for i := range steps {
-		s := &steps[i]
-		if s.ID == uuid.Nil {
-			s.ID = uuid.New()
-		}
-		s.WorkflowID = workflowID
-		if s.Status == "" {
-			s.Status = model.StepStatusPending
-		}
-		if s.Input == nil {
-			s.Input = []byte(`{}`)
-		}
-		if s.Output == nil {
-			s.Output = []byte(`{}`)
-		}
-		_, err := tx.ExecContext(ctx, insertStep,
-			s.ID, workflowID, s.StepOrder, s.ActionType, s.Status, s.Input, s.Output,
-		)
-		if err != nil {
-			return fmt.Errorf("repository: insert step %d: %w", s.StepOrder, err)
-		}
-	}
-	return nil
-}
-
-// GetByID loads a workflow and its steps. Steps are returned ordered
-// by step_order so callers never need to sort them again.
-func (r *postgresWorkflowRepository) GetByID(ctx context.Context, id string) (*model.Workflow, error) {
+func (r *postgresWorkflowRepository) GetByID(
+	ctx context.Context,
+	id string,
+) (*model.Workflow, error) {
 	const selectWorkflow = `
-		SELECT id, incident_id, correlation_id, name, status, trigger_source,
-		       impact_snapshot, created_at, started_at, completed_at, updated_at
-		FROM workflows
-		WHERE id = $1`
+        SELECT
+            id,
+            incident_id,
+            correlation_id,
+            name,
+            status,
+            trigger_source,
+            impact_snapshot,
+            created_at,
+            started_at,
+            completed_at,
+            updated_at
+        FROM workflows
+        WHERE id = $1`
 
-	w := &model.Workflow{}
+	var w model.Workflow
+
 	err := r.db.QueryRowContext(ctx, selectWorkflow, id).Scan(
-		&w.ID, &w.IncidentID, &w.CorrelationID, &w.Name, &w.Status, &w.TriggerSource,
-		&w.ImpactSnapshot, &w.CreatedAt, &w.StartedAt, &w.CompletedAt, &w.UpdatedAt,
+		&w.ID,
+		&w.IncidentID,
+		&w.CorrelationID,
+		&w.Name,
+		&w.Status,
+		&w.TriggerSource,
+		&w.ImpactSnapshot,
+		&w.CreatedAt,
+		&w.StartedAt,
+		&w.CompletedAt,
+		&w.UpdatedAt,
 	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("repository: workflow not found: %w", err)
+		}
 		return nil, fmt.Errorf("repository: get workflow: %w", err)
 	}
 
@@ -122,59 +113,62 @@ func (r *postgresWorkflowRepository) GetByID(ctx context.Context, id string) (*m
 	if err != nil {
 		return nil, err
 	}
+
 	w.Steps = steps
-	return w, nil
+
+	return &w, nil
 }
+func insertSteps(ctx context.Context, tx *sql.Tx, workflowID string, steps []model.WorkflowStep) error {
+	const insertStep = `
+		INSERT INTO workflow_steps
+			(id, workflow_id, step_order, action_type, description, target, reason, expected_result, status, input, output)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
 
-func (r *postgresWorkflowRepository) getSteps(ctx context.Context, workflowID string) ([]model.WorkflowStep, error) {
-	const selectSteps = `
-		SELECT id, workflow_id, step_order, action_type, status, input, output, started_at, completed_at
-		FROM workflow_steps
-		WHERE workflow_id = $1
-		ORDER BY step_order ASC`
+	for i := range steps {
+		s := &steps[i]
 
-	rows, err := r.db.QueryContext(ctx, selectSteps, workflowID)
-	if err != nil {
-		return nil, fmt.Errorf("repository: get steps: %w", err)
-	}
-	defer rows.Close()
-
-	var steps []model.WorkflowStep
-	for rows.Next() {
-		var s model.WorkflowStep
-		if err := rows.Scan(
-			&s.ID, &s.WorkflowID, &s.StepOrder, &s.ActionType, &s.Status,
-			&s.Input, &s.Output, &s.StartedAt, &s.CompletedAt,
-		); err != nil {
-			return nil, fmt.Errorf("repository: scan step: %w", err)
+		if s.ID == uuid.Nil {
+			s.ID = uuid.New()
 		}
-		steps = append(steps, s)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("repository: iterate steps: %w", err)
-	}
-	return steps, nil
-}
 
-// Update persists a workflow's own columns only. Steps are handled
-// separately by ReplaceSteps, since most callers of Update (execute,
-// pause, resume, cancel) are changing status/timestamps, not the plan.
-func (r *postgresWorkflowRepository) Update(ctx context.Context, w *model.Workflow) error {
-	const updateWorkflow = `
-		UPDATE workflows
-		SET name = $2, status = $3, started_at = $4, completed_at = $5
-		WHERE id = $1
-		RETURNING updated_at`
+		s.WorkflowID = workflowID
 
-	err := r.db.QueryRowContext(ctx, updateWorkflow,
-		w.ID, w.Name, w.Status, w.StartedAt, w.CompletedAt,
-	).Scan(&w.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
+		if s.Status == "" {
+			s.Status = model.StepStatusPending
+		}
+
+		if s.Target == nil {
+			s.Target = []byte(`null`)
+		}
+
+		if s.Input == nil {
+			s.Input = []byte(`{}`)
+		}
+
+		if s.Output == nil {
+			s.Output = []byte(`{}`)
+		}
+
+		_, err := tx.ExecContext(
+			ctx,
+			insertStep,
+			s.ID,
+			workflowID,
+			s.StepOrder,
+			s.ActionType,
+			s.Description,
+			s.Target,
+			s.Reason,
+			s.ExpectedResult,
+			s.Status,
+			s.Input,
+			s.Output,
+		)
+		if err != nil {
+			return fmt.Errorf("repository: insert step %d: %w", s.StepOrder, err)
+		}
 	}
-	if err != nil {
-		return fmt.Errorf("repository: update workflow: %w", err)
-	}
+
 	return nil
 }
 
@@ -202,6 +196,36 @@ func (r *postgresWorkflowRepository) ReplaceSteps(ctx context.Context, workflowI
 
 // Delete removes a workflow. workflow_steps and workflow_events cascade
 // via ON DELETE CASCADE (see Phase 3 schema).
+
+func (r *postgresWorkflowRepository) Update(ctx context.Context, workflow *model.Workflow) error {
+	const updateWorkflow = `
+        UPDATE workflows
+        SET name = $2,
+            status = $3,
+            trigger_source = $4,
+            impact_snapshot = $5,
+            started_at = $6,
+            completed_at = $7,
+            updated_at = NOW()
+        WHERE id = $1`
+
+	_, err := r.db.ExecContext(
+		ctx,
+		updateWorkflow,
+		workflow.ID,
+		workflow.Name,
+		workflow.Status,
+		workflow.TriggerSource,
+		workflow.ImpactSnapshot,
+		workflow.StartedAt,
+		workflow.CompletedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("repository: update workflow: %w", err)
+	}
+
+	return nil
+}
 func (r *postgresWorkflowRepository) Delete(ctx context.Context, id string) error {
 	result, err := r.db.ExecContext(ctx, `DELETE FROM workflows WHERE id = $1`, id)
 	if err != nil {
@@ -293,6 +317,7 @@ func (r *postgresWorkflowRepository) AppendEvent(ctx context.Context, e *model.W
 	}
 	return nil
 }
+
 // CreateBlueprint stores a workflow blueprint.
 func (r *postgresWorkflowRepository) CreateBlueprint(ctx context.Context, blueprint *model.WorkflowBlueprint) error {
 	const insertBlueprint = `
@@ -327,6 +352,7 @@ func (r *postgresWorkflowRepository) CreateBlueprint(ctx context.Context, bluepr
 
 	return nil
 }
+
 // GetBlueprintByID retrieves a workflow blueprint by its ID.
 func (r *postgresWorkflowRepository) GetBlueprintByID(ctx context.Context, blueprintID uuid.UUID) (*model.WorkflowBlueprint, error) {
 	const selectBlueprint = `
@@ -356,6 +382,7 @@ func (r *postgresWorkflowRepository) GetBlueprintByID(ctx context.Context, bluep
 
 	return blueprint, nil
 }
+
 // ListBlueprints returns all workflow blueprints.
 func (r *postgresWorkflowRepository) ListBlueprints(ctx context.Context) ([]*model.WorkflowBlueprint, error) {
 	const selectBlueprints = `
@@ -395,6 +422,65 @@ func (r *postgresWorkflowRepository) ListBlueprints(ctx context.Context) ([]*mod
 
 	return blueprints, nil
 }
+
+func (r *postgresWorkflowRepository) getSteps(ctx context.Context, workflowID string) ([]model.WorkflowStep, error) {
+	const selectSteps = `
+        SELECT
+            id,
+            workflow_id,
+            step_order,
+            action_type,
+            description,
+            target,
+            reason,
+            expected_result,
+            status,
+            input,
+            output,
+            started_at,
+            completed_at
+        FROM workflow_steps
+        WHERE workflow_id = $1
+        ORDER BY step_order ASC`
+
+	rows, err := r.db.QueryContext(ctx, selectSteps, workflowID)
+	if err != nil {
+		return nil, fmt.Errorf("repository: get steps: %w", err)
+	}
+	defer rows.Close()
+
+	var steps []model.WorkflowStep
+
+	for rows.Next() {
+		var s model.WorkflowStep
+
+		if err := rows.Scan(
+			&s.ID,
+			&s.WorkflowID,
+			&s.StepOrder,
+			&s.ActionType,
+			&s.Description,
+			&s.Target,
+			&s.Reason,
+			&s.ExpectedResult,
+			&s.Status,
+			&s.Input,
+			&s.Output,
+			&s.StartedAt,
+			&s.CompletedAt,
+		); err != nil {
+			return nil, fmt.Errorf("repository: scan step: %w", err)
+		}
+
+		steps = append(steps, s)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("repository: iterate steps: %w", err)
+	}
+
+	return steps, nil
+}
 func (r *postgresWorkflowRepository) UpdateStep(ctx context.Context, step *model.WorkflowStep) error {
 	const updateStep = `
 		UPDATE workflow_steps
@@ -415,6 +501,24 @@ func (r *postgresWorkflowRepository) UpdateStep(ctx context.Context, step *model
 	)
 	if err != nil {
 		return fmt.Errorf("repository: update step: %w", err)
+	}
+
+	return nil
+}
+func (r *postgresWorkflowRepository) UpdateResolutionReport(
+	ctx context.Context,
+	workflowID string,
+	report []byte,
+) error {
+	const query = `
+		UPDATE workflows
+		SET resolution_report = $2,
+		    updated_at = NOW()
+		WHERE id = $1`
+
+	_, err := r.db.ExecContext(ctx, query, workflowID, report)
+	if err != nil {
+		return fmt.Errorf("repository: update resolution report: %w", err)
 	}
 
 	return nil
