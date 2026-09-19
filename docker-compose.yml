@@ -22,8 +22,10 @@ services:
 
   nats:
     image: nats:latest
+    command: ["-m", "8222"]
     ports:
       - "4222:4222"
+      - "8222:8222"
     networks:
       - medapati-network
 
@@ -55,6 +57,7 @@ services:
     environment:
       - NATS_URL=nats://nats:4222
       - INCIDENT_ID=INC-LOCAL-001
+      - SERVICE_NAME=payment-service
     depends_on:
       nats:
         condition: service_started
@@ -80,7 +83,7 @@ services:
       postgres:
         condition: service_healthy
       nats:
-        condition: service_healthy
+        condition: service_started
     networks:
       - medapati-network
 
@@ -100,7 +103,7 @@ services:
       postgres:
         condition: service_healthy
       nats:
-        condition: service_healthy
+        condition: service_started
     networks:
       - medapati-network
 

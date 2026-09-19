@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path"
 	"strings"
 	"time"
 
@@ -125,26 +124,11 @@ func publishIncidentCreatedEvent() error {
 }
 
 func readConfiguredServiceName() (string, error) {
-	for _, candidate := range []string{
-		os.Getenv("INCIDENT_AFFECTED_SERVICE"),
-		os.Getenv("SERVICE_NAME"),
-		"services/incident/config/affected_service.txt",
-		"./config/affected_service.txt",
-		path.Join("/app", "services", "incident", "config", "affected_service.txt"),
-	} {
-		if candidate == "" {
-			continue
-		}
-		data, err := os.ReadFile(candidate)
-		if err == nil {
-			serviceName := strings.TrimSpace(string(data))
-			if serviceName != "" {
-				return serviceName, nil
-			}
-		}
-		if strings.TrimSpace(candidate) != "" {
-			return strings.TrimSpace(candidate), nil
-		}
+	if serviceName := strings.TrimSpace(os.Getenv("SERVICE_NAME")); serviceName != "" {
+		return serviceName, nil
+	}
+	if serviceName := strings.TrimSpace(os.Getenv("INCIDENT_AFFECTED_SERVICE")); serviceName != "" {
+		return serviceName, nil
 	}
 	return "payment-service", nil
 }

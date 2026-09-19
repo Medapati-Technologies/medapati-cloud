@@ -11,12 +11,13 @@ import (
 	"os"
 	"strings"
 
-	pkgEvents "github.com/medapati-cloud/medapati-cloud/pkg/events"
-	pkgNATS "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 	"impact/dependency"
 	"impact/model"
 	"impact/repository"
 	"impact/severity"
+
+	pkgEvents "github.com/medapati-cloud/medapati-cloud/pkg/events"
+	pkgNATS "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 )
 
 type IncidentCreatedPayload struct {
@@ -43,9 +44,6 @@ func ProcessIncidentCreatedEvent(event pkgEvents.Event) (ImpactCalculatedPayload
 		return ImpactCalculatedPayload{}, fmt.Errorf("incidentId is required")
 	}
 	if payload.Service == "" {
-		payload.Service = LoadConfiguredServiceName()
-	}
-	if payload.Service == "" {
 		return ImpactCalculatedPayload{}, fmt.Errorf("service is required")
 	}
 
@@ -58,26 +56,6 @@ func ProcessIncidentCreatedEvent(event pkgEvents.Event) (ImpactCalculatedPayload
 		Severity:         severityLevel,
 		AffectedServices: affected,
 	}, nil
-}
-
-func LoadConfiguredServiceName() string {
-	for _, candidate := range []string{
-		os.Getenv("INCIDENT_AFFECTED_SERVICE"),
-		os.Getenv("SERVICE_NAME"),
-		"services/incident/config/affected_service.txt",
-	} {
-		if candidate == "" {
-			continue
-		}
-		if strings.HasSuffix(candidate, ".txt") {
-			content, err := os.ReadFile(candidate)
-			if err == nil {
-				return strings.TrimSpace(string(content))
-			}
-		}
-		return strings.TrimSpace(candidate)
-	}
-	return "payment-service"
 }
 
 func StartIncidentSubscriber(

@@ -35,6 +35,13 @@ func (r *ImpactRepository) SaveImpact(impact model.Impact) error {
 		INSERT INTO impact_service.impact_results
 			(id, incident_id, severity, business_impact, services_affected, users_affected, calculated_score, created_at)
 		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, NOW())
+		ON CONFLICT (incident_id) DO UPDATE
+		SET severity = EXCLUDED.severity,
+		    business_impact = EXCLUDED.business_impact,
+		    services_affected = EXCLUDED.services_affected,
+		    users_affected = EXCLUDED.users_affected,
+		    calculated_score = EXCLUDED.calculated_score,
+		    created_at = NOW()
 	`,
 		impact.IncidentID,
 		impact.Severity,
