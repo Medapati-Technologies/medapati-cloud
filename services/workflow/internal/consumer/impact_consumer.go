@@ -31,10 +31,7 @@ type ImpactConsumer struct {
 	sub  *nats.Subscription
 }
 
-func NewImpactConsumer(
-	natsClient *sharednats.Client,
-	svc service.WorkflowService,
-) *ImpactConsumer {
+func NewImpactConsumer(natsClient *sharednats.Client, svc service.WorkflowService) *ImpactConsumer {
 	return &ImpactConsumer{
 		nats: natsClient,
 		svc:  svc,
@@ -42,33 +39,32 @@ func NewImpactConsumer(
 }
 
 func (c *ImpactConsumer) Start() error {
-	sub, err := c.nats.Subscribe(
-		impactCalculatedSubject,
-		c.handleMessage,
-	)
+	if c.nats == nil || c.nats.Conn == nil {
+		return fmt.Errorf("consumer: NATS client is nil")
+	}
+
+	sub, err := c.nats.Subscribe(impactCalculatedSubject, c.handleMessage)
 	if err != nil {
-		return fmt.Errorf(
-			"consumer: subscribe to %s: %w",
-			impactCalculatedSubject,
-			err,
-		)
+		return fmt.Errorf("consumer: subscribe to %s: %w", impactCalculatedSubject, err)
 	}
 
 	c.sub = sub
 
-	log.Printf(
-		"workflow-service: subscribed to %s",
-		impactCalculatedSubject,
-	)
+	log.Printf("workflow-service: subscribed to %s", impactCalculatedSubject)
 
 	return nil
 }
 
 func (c *ImpactConsumer) Stop() error {
-	if c.sub != nil {
-		return c.sub.Unsubscribe()
+	if c.sub == nil {
+		return nil
 	}
 
+	if err := c.sub.Unsubscribe(); err != nil {
+		return fmt.Errorf("consumer: unsubscribe: %w", err)
+	}
+
+	c.sub = nil
 	return nil
 }
 
@@ -76,81 +72,58 @@ func (c *ImpactConsumer) handleMessage(msg *nats.Msg) {
 	var event events.Event
 
 	if err := json.Unmarshal(msg.Data, &event); err != nil {
-		log.Printf(
-			"workflow-service: failed to unmarshal event envelope: %v",
-			err,
-		)
+		log.Printf("workflow-service: failed to decode impact event: %v", err)
 		return
 	}
 
 	c.handle(event)
 }
 
-func (c *ImpactConsumer) handle(e events.Event) {
+func (c *ImpactConsumer) handle(event events.Event) {
 	var payload impactCalculatedPayload
 
-	payloadBytes, err := json.Marshal(e.Payload)
+	payloadBytes, err := json.Marshal(event.Payload)
 	if err != nil {
-		log.Printf(
-			"workflow-service: failed to marshal event payload: %v",
-			err,
-		)
+		log.Printf("workflow-service: failed to encode impact payload: %v", err)
 		return
 	}
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-		log.Printf(
-			"workflow-service: failed to unmarshal ImpactCalculated payload: %v",
-			err,
-		)
+		log.Printf("workflow-service: failed to decode impact payload: %v", err)
 		return
 	}
 
-	correlationID := e.CorrelationID
+	if payload.IncidentID == "" {
+		log.Printf("workflow-service: impact event missing incidentId")
+		return
+	}
 
-	if correlationID == "" {
-		log.Printf(
-			"workflow-service: ImpactCalculated event is missing correlationId",
-		)
+	if event.CorrelationID == "" {
+		log.Printf("workflow-service: impact event missing correlationId")
 		return
 	}
 
 	impactSnapshot, err := json.Marshal(payload)
 	if err != nil {
-		log.Printf(
-			"workflow-service: failed to marshal impact snapshot: %v",
-			err,
-		)
-
-		impactSnapshot = json.RawMessage(`{}`)
+		log.Printf("workflow-service: failed to create impact snapshot: %v", err)
+		return
 	}
 
-	ctx := context.Background()
-
-	wf, err := c.svc.HandleImpactCalculated(
-		ctx,
+	workflow, err := c.svc.HandleImpactCalculated(
+		context.Background(),
 		service.ImpactCalculatedPayload{
 			IncidentID:       payload.IncidentID,
-			CorrelationID:    correlationID,
-			TraceID:          e.TraceID,
+			CorrelationID:    event.CorrelationID,
+			TraceID:          event.TraceID,
 			Severity:         payload.Severity,
 			AffectedServices: payload.AffectedServices,
 			ImpactSnapshot:   impactSnapshot,
 		},
 	)
-
 	if err != nil {
-		log.Printf(
-			"workflow-service: failed to handle ImpactCalculated for incident %s: %v",
-			payload.IncidentID,
-			err,
-		)
+		log.Printf("workflow-service: failed to create workflow from impact event: %v", err)
 		return
 	}
 
-	log.Printf(
-		"workflow-service: created and started workflow %s from ImpactCalculated (incident %s)",
-		wf.ID,
-		payload.IncidentID,
-	)
+	log.Printf("workflow-service: workflow created from impact event: %s", workflow.ID)
 }

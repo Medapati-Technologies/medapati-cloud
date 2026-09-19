@@ -475,10 +475,18 @@ func (s *workflowService) completeWorkflow(ctx context.Context, w *model.Workflo
 	now := time.Now().UTC()
 	w.CompletedAt = &now
 	if err := s.repo.Update(ctx, w); err != nil {
-		return nil, fmt.Errorf("service: update workflow: %w", err)
+		return nil, err
 	}
+
+	// Generate and persist the complete resolution report after the
+	// workflow has reached its final status.
+	if _, err := s.GenerateResolutionReport(ctx, w.ID); err != nil {
+		return nil, fmt.Errorf("service: generate resolution report: %w", err)
+	}
+
 	s.recordEvent(ctx, w.ID, string(target), payload)
 	s.publishCompleted(ctx, w)
+
 	return w, nil
 }
 
@@ -520,39 +528,6 @@ func (s *workflowService) publishCompleted(ctx context.Context, w *model.Workflo
 		log.Printf("workflow-service: failed to publish WorkflowCompleted for %s: %v", w.ID, err)
 	}
 }
-
-// stepsFromRequest converts request DTOs into domain steps.
-func stepsFromRequest(reqSteps []request.StepRequest) []model.WorkflowStep {
-	steps := make([]model.WorkflowStep, 0, len(reqSteps))
-
-	for _, sr := range reqSteps {
-		input := sr.Input
-		if input == nil {
-			input = json.RawMessage(`{}`)
-		}
-
-		steps = append(steps, model.WorkflowStep{
-			StepOrder:  sr.StepOrder,
-			ActionType: sr.ActionType,
-			Status:     model.StepStatusPending,
-			Input:      input,
-		})
-	}
-
-	return steps
-}
-
-// buildDefaultSteps derives a workflow plan from an ImpactCalculated
-// payload.
-//
-// ASSUMPTION: neither the Blueprint nor the sprint plans specify what
-// a workflow's plan should concretely contain. In the absence of a
-// rules engine (out of scope until Sprint 04), the default plan is
-// one trigger_recovery step per affected service, targeting a service
-// restart -- the simplest action in the Sprint 00 Recovery Action
-// Catalog ("Restart Service"). If no affected services are present on
-// the event, a single generic step is created so the workflow is
-// never empty.
 func buildDefaultSteps(payload ImpactCalculatedPayload) []model.WorkflowStep {
 	if len(payload.AffectedServices) == 0 {
 		return []model.WorkflowStep{{
@@ -585,6 +560,38 @@ func buildDefaultSteps(payload ImpactCalculatedPayload) []model.WorkflowStep {
 			Target:         target,
 			Reason:         fmt.Sprintf("Service %s was identified as affected by the incident.", svc),
 			ExpectedResult: fmt.Sprintf("Service %s is restored and becomes operational.", svc),
+			Input:          input,
+		})
+	}
+
+	return steps
+}
+
+// stepsFromRequest converts request DTOs into domain steps.
+func stepsFromRequest(reqSteps []request.StepRequest) []model.WorkflowStep {
+	steps := make([]model.WorkflowStep, 0, len(reqSteps))
+
+	for _, sr := range reqSteps {
+		input := sr.Input
+		if input == nil {
+			input = json.RawMessage(`{}`)
+		}
+
+		var inputData map[string]interface{}
+		_ = json.Unmarshal(input, &inputData)
+
+		target := inputData["target"]
+
+		targetJSON, _ := json.Marshal(target)
+
+		steps = append(steps, model.WorkflowStep{
+			StepOrder:      sr.StepOrder,
+			ActionType:     sr.ActionType,
+			Status:         model.StepStatusPending,
+			Description:    fmt.Sprintf("Execute workflow step %d using the configured action.", sr.StepOrder),
+			Target:         targetJSON,
+			Reason:         fmt.Sprintf("Execute the required action for workflow step %d.", sr.StepOrder),
+			ExpectedResult: fmt.Sprintf("Workflow step %d completes successfully.", sr.StepOrder),
 			Input:          input,
 		})
 	}
