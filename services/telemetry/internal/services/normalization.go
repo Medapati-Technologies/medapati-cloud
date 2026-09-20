@@ -9,7 +9,7 @@ import (
 
 func NormalizeTelemetry(t *models.Payload) {
 	t.Service = strings.TrimSpace(strings.ToLower(t.Service))
-	t.FailureType = strings.TrimSpace(strings.ToLower(t.FailureType))
+	t.FailureType = strings.TrimSpace(t.FailureType)
 	t.ServiceStatus = strings.TrimSpace(strings.ToLower(t.ServiceStatus))
 	t.CPUUsage = math.Round(t.CPUUsage*100) / 100
 	t.MemoryUsage = math.Round(t.MemoryUsage*100) / 100

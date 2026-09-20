@@ -2,17 +2,13 @@ package repository
 
 import "database/sql"
 
-// CreateTelemetryTables creates the telemetry-service schema and all
-// telemetry tables if they do not already exist.
-func CreateTelemetryTables(db *sql.DB) error {
+func InitializeTables(db *sql.DB) error {
 	queries := []string{
-		// Create the service schema first.
-		`
-		CREATE SCHEMA IF NOT EXISTS telemetry_service
-		`,
 
-		// Create the main telemetry table.
+		// 1. telemetry table
 		`
+		CREATE SCHEMA IF NOT EXISTS telemetry_service;
+
 		CREATE TABLE IF NOT EXISTS telemetry_service.telemetry (
 			"TraceID" VARCHAR(255) NOT NULL,
 			"EventID" VARCHAR(255) PRIMARY KEY,
@@ -27,10 +23,10 @@ func CreateTelemetryTables(db *sql.DB) error {
 			"ResponseTime" DOUBLE PRECISION,
 			"ErrorCount" INTEGER,
 			"ServiceStatus" VARCHAR(20)
-		)
+		);
 		`,
 
-		// Create the invalid telemetry table.
+		// 2. invalid_telemetry table
 		`
 		CREATE TABLE IF NOT EXISTS telemetry_service.invalid_telemetry (
 			"TraceID" VARCHAR(255) NOT NULL,
@@ -47,10 +43,10 @@ func CreateTelemetryTables(db *sql.DB) error {
 			"ErrorCount" INTEGER,
 			"ServiceStatus" VARCHAR(20),
 			"ValidationError" TEXT NOT NULL
-		)
+		);
 		`,
 
-		// Create the logs table.
+		// 3. logs table
 		`
 		CREATE TABLE IF NOT EXISTS telemetry_service.logs (
 			id SERIAL PRIMARY KEY,
@@ -60,10 +56,10 @@ func CreateTelemetryTables(db *sql.DB) error {
 			failure_type VARCHAR(100),
 			event_time TIMESTAMP NOT NULL,
 			"TraceID" VARCHAR(255)
-		)
+		);
 		`,
 
-		// Create the source telemetry table.
+		// 4. source_telemetry table
 		`
 		CREATE TABLE IF NOT EXISTS telemetry_service.source_telemetry (
 			id INTEGER PRIMARY KEY,
@@ -74,7 +70,7 @@ func CreateTelemetryTables(db *sql.DB) error {
 			error_count INTEGER NOT NULL,
 			service_status VARCHAR(20) NOT NULL,
 			failure_type VARCHAR(100) NOT NULL
-		)
+		);
 		`,
 	}
 

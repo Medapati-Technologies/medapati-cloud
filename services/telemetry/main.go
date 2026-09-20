@@ -34,6 +34,11 @@ func main() {
 	}
 	defer db.Close()
 
+	if err := repository.InitializeTables(db); err != nil {
+		slog.Error("failed to initialize database tables", "error", err)
+		os.Exit(1)
+	}
+
 	// Connect to NATS.
 	nc, err := services.ConnectToNATS(cfg.NATSURL)
 	if err != nil {
@@ -44,9 +49,8 @@ func main() {
 
 	// Create repositories.
 	repo, sourceRepo := services.CreateTelemetryRepositories(db)
-	// Create telemetry tables if they do not already exist.
-	if err := repository.CreateTelemetryTables(db); err != nil {
-		slog.Error("failed to create telemetry tables", "error", err)
+	if err := sourceRepo.InsertSourceTelemetry(); err != nil {
+		slog.Error("failed to initialize source telemetry data", "error", err)
 		os.Exit(1)
 	}
 

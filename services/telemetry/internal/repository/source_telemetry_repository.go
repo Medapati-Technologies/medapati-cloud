@@ -63,7 +63,7 @@ func (r *SourceTelemetryRepository) Insert(record models.SourceTelemetry) error 
 	return err
 }
 
-func (r *SourceTelemetryRepository) GetByService(service string) ([]models.SourceTelemetry, error) {
+func (r *SourceTelemetryRepository) GetByFailureType(failureType string) ([]models.SourceTelemetry, error) {
 
 	query := `
 		SELECT
@@ -76,11 +76,11 @@ func (r *SourceTelemetryRepository) GetByService(service string) ([]models.Sourc
 			service_status,
 			failure_type
 		FROM telemetry_service.source_telemetry
-		WHERE service = $1
+		WHERE failure_type = $1
 		ORDER BY id
 	`
 
-	rows, err := r.db.Query(query, service)
+	rows, err := r.db.Query(query, failureType)
 	if err != nil {
 		return nil, err
 	}
@@ -122,196 +122,221 @@ func (r *SourceTelemetryRepository) InsertSourceTelemetry() error {
 	records := []models.SourceTelemetry{
 
 		// ==================== SERVICE 1 ====================
-		{1, "high cpu", 150, 45, 120, 0, "up", "normal"},
-		{2, "high cpu", 50, 55, 140, 1, "up", "normal"},
-		{3, "high cpu", 60, 60, 160, 2, "up", "normal"},
-		{4, "high cpu", 70, 65, 180, 3, "up", "normal"},
-		{5, "high cpu", 75, 75, 190, 4, "up", "normal"},
-		{6, "high cpu", 82, 83, 210, 6, "up", "high_cpu"},
-		{7, "high cpu", 84, 85, 215, 7, "up", "high_memory"},
-		{8, "high cpu", 86, 84, 220, 7, "up", "high_latency"},
-		{9, "high cpu", 83, 87, 225, 8, "up", "error_spike"},
-		{10, "high cpu", 85, 86, 230, 9, "down", "service_failure"},
+		{1, "payment_service", 150, 45, 120, 2, "up", "High CPU"},
+		{2, "payment_service", 50, 55, 140, 2, "up", "High CPU"},
+		{3, "payment_service", 85, 60, 205, 6, "up", "High CPU"},
+		{4, "payment_service", 95, 65, 260, 7, "up", "High CPU"},
+
+		{5, "order_service", 75, 75, 190, 4, "up", "High CPU"},
+		{6, "order_service", 89, 70, 256, 6, "up", "High CPU"},
+		{7, "order_service", 98, 76, 215, 7, "up", "High CPU"},
+
+		{8, "authentication_service", 64, 75, 190, 3, "up", "High CPU"},
+		{9, "authentication_service", 83, 78, 225, 8, "up", "High CPU"},
+		{10, "authentication_service", 96, 73, 230, 9, "down", "High CPU"},
 
 		// ==================== SERVICE 2 ====================
-		{11, "disk full", 150, 46, 125, 0, "up", "normal"},
-		{12, "disk full", 52, 54, 145, 1, "up", "normal"},
-		{13, "disk full", 62, 62, 165, 2, "up", "normal"},
-		{14, "disk full", 68, 70, 175, 3, "up", "normal"},
-		{15, "disk full", 76, 74, 195, 4, "up", "normal"},
-		{16, "disk full", 81, 82, 205, 6, "up", "high_cpu"},
-		{17, "disk full", 83, 84, 215, 6, "up", "high_memory"},
-		{18, "disk full", 85, 83, 220, 7, "up", "high_latency"},
-		{19, "disk full", 87, 86, 225, 8, "up", "error_spike"},
-		{20, "disk full", 84, 88, 235, 9, "down", "service_failure"},
+		{11, "database_connection", 150, 46, 125, 0, "up", "Disk Full"},
+		{12, "database_connection", 52, 54, 145, 1, "up", "Disk Full"},
+		{13, "database_connection", 62, 86, 205, 2, "up", "Disk Full"},
+		{14, "database_connection", 68, 90, 250, 3, "up", "Disk Full"},
+
+		{15, "order_service", 76, 74, 195, 4, "up", "Disk Full"},
+		{16, "order_service", 60, 89, 205, 3, "up", "Disk Full"},
+		{17, "order_service", 75, 96, 215, 2, "up", "Disk Full"},
+
+		{18, "payment_service", 76, 72, 159, 3, "up", "Disk Full"},
+		{19, "payment_service", 73, 86, 225, 4, "up", "Disk Full"},
+		{20, "payment_service", 76, 88, 235, 3, "down", "Disk Full"},
 
 		// ==================== SERVICE 3 ====================
-		{21, "network packet loss", 150, 48, 130, 0, "up", "normal"},
-		{22, "network packet loss", 55, 52, 150, 1, "up", "normal"},
-		{23, "network packet loss", 63, 61, 165, 2, "up", "normal"},
-		{24, "network packet loss", 72, 68, 180, 3, "up", "normal"},
-		{25, "network packet loss", 77, 76, 195, 4, "up", "normal"},
-		{26, "network packet loss", 82, 81, 210, 6, "up", "high_cpu"},
-		{27, "network packet loss", 84, 83, 215, 7, "up", "high_memory"},
-		{28, "network packet loss", 86, 85, 220, 7, "up", "high_latency"},
-		{29, "network packet loss", 83, 87, 225, 8, "up", "error_spike"},
-		{30, "network packet loss", 88, 86, 235, 9, "down", "service_failure"},
+		{21, "notification_service", 150, 48, 130, 0, "up", "Network Packet Loss"},
+		{22, "notification_service", 55, 52, 192, 1, "up", "Network Packet Loss"},
+		{23, "notification_service", 63, 61, 206, 5, "up", "Network Packet Loss"},
+		{24, "notification_service", 72, 68, 250, 9, "up", "Network Packet Loss"},
+
+		{25, "payment_service", 77, 76, 195, 4, "up", "Network Packet Loss"},
+		{26, "payment_service", 70, 60, 210, 6, "up", "Network Packet Loss"},
+		{27, "payment_service", 75, 65, 215, 9, "up", "Network Packet Loss"},
+
+		{28, "order_service", 60, 62, 168, 4, "up", "Network Packet Loss"},
+		{29, "order_service", 65, 75, 225, 8, "up", "Network Packet Loss"},
+		{30, "order_service", 76, 78, 235, 9, "down", "Network Packet Loss"},
 
 		// ==================== SERVICE 4 ====================
-		{31, "node shutdown", 150, 44, 115, 0, "up", "normal"},
-		{32, "node shutdown", 53, 56, 145, 1, "up", "normal"},
-		{33, "node shutdown", 64, 63, 160, 2, "up", "normal"},
-		{34, "node shutdown", 71, 69, 180, 3, "up", "normal"},
-		{35, "node shutdown", 78, 77, 195, 4, "up", "normal"},
-		{36, "node shutdown", 81, 82, 205, 6, "up", "high_cpu"},
-		{37, "node shutdown", 83, 84, 210, 6, "up", "high_memory"},
-		{38, "node shutdown", 85, 83, 220, 7, "up", "high_latency"},
-		{39, "node shutdown", 87, 86, 225, 8, "up", "error_spike"},
-		{40, "node shutdown", 84, 88, 230, 9, "down", "service_failure"},
+		{31, "order_service", 150, 44, 115, 0, "up", "Node Shutdown"},
+		{32, "order_service", 53, 56, 145, 2, "up", "Node Shutdown"},
+		{33, "order_service", 64, 63, 250, 3, "up", "Node Shutdown"},
+		{34, "order_service", 71, 69, 260, 4, "up", "Node Shutdown"},
 
+		{35, "payment_service", 78, 77, 160, 4, "up", "Node Shutdown"},
+		{36, "payment_service", 75, 62, 205, 3, "up", "Node Shutdown"},
+		{37, "payment_service", 76, 63, 210, 4, "up", "Node Shutdown"},
+
+		{38, "notification_service", 76, 63, 190, 1, "up", "Node Shutdown"},
+		{39, "notification_service", 72, 68, 225, 2, "up", "Node Shutdown"},
+		{40, "notification_service", 76, 76, 230, 3, "down", "Node Shutdown"},
 		// ==================== SERVICE 5 ====================
-		{41, "high memory", 150, 47, 120, 0, "up", "normal"},
-		{42, "high memory", 51, 55, 140, 1, "up", "normal"},
-		{43, "high memory", 61, 62, 165, 2, "up", "normal"},
-		{44, "high memory", 69, 71, 180, 3, "up", "normal"},
-		{45, "high memory", 76, 74, 190, 4, "up", "normal"},
-		{46, "high memory", 82, 81, 210, 6, "up", "high_cpu"},
-		{47, "high memory", 84, 85, 215, 7, "up", "high_memory"},
-		{48, "high memory", 86, 84, 220, 7, "up", "high_latency"},
-		{49, "high memory", 83, 87, 225, 8, "up", "error_spike"},
-		{50, "high memory", 87, 86, 235, 9, "down", "service_failure"},
+		{41, "authentication_service", 150, 47, 120, 0, "up", "High Memory"},
+		{42, "authentication_service", 76, 79, 162, 1, "up", "High Memory"},
+		{43, "authentication_service", 80, 81, 200, 2, "up", "High Memory"},
+		{44, "authentication_service", 85, 90, 205, 3, "up", "High Memory"},
 
+		{45, "payment_service", 76, 74, 190, 4, "up", "High Memory"},
+		{46, "payment_service", 82, 81, 210, 3, "up", "High Memory"},
+		{47, "payment_service", 84, 85, 215, 2, "up", "High Memory"},
+
+		{48, "database_connection", 73, 73, 186, 2, "up", "High Memory"},
+		{49, "database_connection", 83, 87, 225, 4, "up", "High Memory"},
+		{50, "database_connection", 87, 86, 235, 1, "down", "High Memory"},
 		// ==================== SERVICE 6 ====================
-		{51, "service6", 150, 46, 125, 0, "up", "normal"},
-		{52, "service6", 54, 53, 150, 1, "up", "normal"},
-		{53, "service6", 65, 64, 165, 2, "up", "normal"},
-		{54, "service6", 73, 70, 180, 3, "up", "normal"},
-		{55, "service6", 79, 76, 195, 4, "up", "normal"},
-		{56, "service6", 81, 83, 205, 6, "up", "high_cpu"},
-		{57, "service6", 84, 82, 215, 7, "up", "high_memory"},
-		{58, "service6", 85, 86, 220, 7, "up", "high_latency"},
-		{59, "service6", 87, 84, 225, 8, "up", "error_spike"},
-		{60, "service6", 88, 87, 235, 9, "down", "service_failure"},
+		{51, "payment_service", 150, 46, 125, 0, "up", "Thread Pool Exhaustion"},
+		{52, "payment_service", 75, 53, 150, 1, "up", "Thread Pool Exhaustion"},
+		{53, "payment_service", 86, 86, 200, 7, "up", "Thread Pool Exhaustion"},
+		{54, "payment_service", 89, 83, 250, 6, "up", "Thread Pool Exhaustion"},
+
+		{55, "order_service", 79, 76, 160, 4, "up", "Thread Pool Exhaustion"},
+		{56, "order_service", 81, 83, 205, 6, "up", "Thread Pool Exhaustion"},
+		{57, "order_service", 84, 82, 215, 7, "up", "Thread Pool Exhaustion"},
+
+		{58, "notification_service", 75, 76, 160, 3, "up", "Thread Pool Exhaustion"},
+		{59, "notification_service", 87, 84, 225, 8, "up", "Thread Pool Exhaustion"},
+		{60, "notification_service", 88, 87, 235, 9, "down", "Thread Pool Exhaustion"},
 
 		// ==================== SERVICE 7 ====================
-		{61, "thread pool exhaustion", 150, 43, 120, 0, "up", "normal"},
-		{62, "thread pool exhaustion", 50, 57, 145, 1, "up", "normal"},
-		{63, "thread pool exhaustion", 60, 64, 160, 2, "up", "normal"},
-		{64, "thread pool exhaustion", 70, 68, 175, 3, "up", "normal"},
-		{65, "thread pool exhaustion", 75, 77, 195, 4, "up", "normal"},
-		{66, "thread pool exhaustion", 82, 84, 210, 6, "up", "high_cpu"},
-		{67, "thread pool exhaustion", 83, 85, 215, 6, "up", "high_memory"},
-		{68, "thread pool exhaustion", 86, 83, 220, 7, "up", "high_latency"},
-		{69, "thread pool exhaustion", 85, 87, 225, 8, "up", "error_spike"},
-		{70, "thread pool exhaustion", 87, 86, 230, 9, "down", "service_failure"},
+		{61, "notification_service", 150, 43, 120, 0, "up", "Exception Storm"},
+		{62, "notification_service", 50, 57, 145, 1, "up", "Exception Storm"},
+		{63, "notification_service", 83, 64, 200, 5, "up", "Exception Storm"},
+		{64, "notification_service", 86, 68, 250, 9, "up", "Exception Storm"},
+
+		{65, "order_service", 75, 77, 195, 3, "up", "Exception Storm"},
+		{66, "order_service", 82, 76, 210, 5, "up", "Exception Storm"},
+		{67, "order_service", 83, 73, 215, 9, "up", "Exception Storm"},
+
+		{68, "authentication_service", 76, 76, 160, 3, "up", "Exception Storm"},
+		{69, "authentication_service", 85, 78, 225, 6, "up", "Exception Storm"},
+		{70, "authentication_service", 87, 76, 230, 6, "down", "Exception Storm"},
 
 		// ==================== SERVICE 8 ====================
-		{71, "exception storm", 150, 45, 130, 0, "up", "normal"},
-		{72, "exception storm", 55, 58, 150, 1, "up", "normal"},
-		{73, "exception storm", 63, 60, 165, 2, "up", "normal"},
-		{74, "exception storm", 72, 71, 180, 3, "up", "normal"},
-		{75, "exception storm", 78, 76, 195, 4, "up", "normal"},
-		{76, "exception storm", 81, 82, 205, 6, "up", "high_cpu"},
-		{77, "exception storm", 84, 83, 215, 7, "up", "high_memory"},
-		{78, "exception storm", 86, 85, 220, 7, "up", "high_latency"},
-		{79, "exception storm", 83, 87, 225, 8, "up", "error_spike"},
-		{80, "exception storm", 88, 86, 235, 9, "down", "service_failure"},
+		{71, "authentication_service", 150, 45, 130, 0, "up", "Config Reload Failure"},
+		{72, "authentication_service", 55, 58, 150, 1, "up", "Config Reload Failure"},
+		{73, "authentication_service", 63, 60, 165, 7, "up", "Config Reload Failure"},
+		{74, "authentication_service", 72, 71, 180, 6, "up", "Config Reload Failure"},
+
+		{75, "payment_service", 78, 76, 195, 4, "up", "Config Reload Failure"},
+		{76, "payment_service", 65, 65, 105, 6, "up", "Config Reload Failure"},
+		{77, "payment_service", 69, 73, 180, 7, "up", "Config Reload Failure"},
+
+		{78, "notification_service", 75, 65, 190, 4, "up", "Config Reload Failure"},
+		{79, "notification_service", 76, 77, 198, 7, "up", "Config Reload Failure"},
+		{80, "notification_service", 76, 76, 198, 9, "down", "Config Reload Failure"},
 
 		// ==================== SERVICE 9 ====================
-		{81, "config reload failure", 150, 49, 120, 0, "up", "normal"},
-		{82, "config reload failure", 52, 55, 145, 1, "up", "normal"},
-		{83, "config reload failure", 62, 63, 160, 2, "up", "normal"},
-		{84, "config reload failure", 69, 70, 180, 3, "up", "normal"},
-		{85, "config reload failure", 77, 75, 195, 4, "up", "normal"},
-		{86, "config reload failure", 82, 81, 210, 6, "up", "high_cpu"},
-		{87, "config reload failure", 83, 84, 215, 7, "up", "high_memory"},
-		{88, "config reload failure", 85, 86, 220, 7, "up", "high_latency"},
-		{89, "config reload failure", 87, 85, 225, 8, "up", "error_spike"},
-		{90, "config reload failure", 84, 88, 230, 9, "down", "service_failure"},
+		{81, "order_service", 150, 49, 120, 0, "up", "Service Down"},
+		{82, "order_service", 52, 55, 145, 1, "up", "Service Down"},
+		{83, "order_service", 62, 63, 160, 9, "up", "Service Down"},
+		{84, "order_service", 69, 70, 180, 8, "up", "Service Down"},
+
+		{85, "payment_service", 77, 75, 195, 4, "up", "Service Down"},
+		{86, "payment_service", 72, 71, 190, 6, "up", "Service Down"},
+		{87, "payment_service", 73, 74, 165, 7, "up", "Service Down"},
+
+		{88, "notification_service", 75, 76, 180, 7, "up", "Service Down"},
+		{89, "notification_service", 77, 75, 195, 8, "up", "Service Down"},
+		{90, "notification_service", 74, 78, 180, 9, "down", "Service Down"},
 
 		// ==================== SERVICE 10 ====================
-		{91, "service down", 150, 47, 125, 0, "up", "normal"},
-		{92, "service down", 54, 56, 145, 1, "up", "normal"},
-		{93, "service down", 64, 61, 165, 2, "up", "normal"},
-		{94, "service down", 73, 69, 180, 3, "up", "normal"},
-		{95, "service down", 79, 77, 195, 4, "up", "normal"},
-		{96, "service down", 81, 83, 205, 6, "up", "high_cpu"},
-		{97, "service down", 84, 82, 215, 7, "up", "high_memory"},
-		{98, "service down", 86, 85, 220, 7, "up", "high_latency"},
-		{99, "service down", 83, 87, 225, 8, "up", "error_spike"},
-		{100, "service down", 87, 86, 235, 9, "down", "service_failure"},
+		{91, "database_connection", 150, 47, 125, 0, "up", "DB Connection Pool Exhausted"},
+		{92, "database_connection", 54, 56, 145, 1, "up", "DB Connection Pool Exhausted"},
+		{93, "database_connection", 64, 61, 200, 5, "up", "DB Connection Pool Exhausted"},
+		{94, "database_connection", 73, 69, 205, 7, "up", "DB Connection Pool Exhausted"},
 
+		{95, "payment_service", 79, 77, 195, 4, "up", "DB Connection Pool Exhausted"},
+		{96, "payment_service", 71, 73, 205, 6, "up", "DB Connection Pool Exhausted"},
+		{97, "payment_service", 74, 72, 215, 7, "up", "DB Connection Pool Exhausted"},
+
+		{98, "order_service", 76, 75, 190, 5, "up", "DB Connection Pool Exhausted"},
+		{99, "order_service", 73, 77, 225, 8, "up", "DB Connection Pool Exhausted"},
+		{100, "order_service", 77, 76, 235, 9, "down", "DB Connection Pool Exhausted"},
 		// ==================== SERVICE 11 ====================
-		{101, "db gonnection pool exhausted", 150, 46, 120, 0, "up", "normal"},
-		{102, "db gonnection pool exhausted", 51, 54, 140, 1, "up", "normal"},
-		{103, "db gonnection pool exhausted", 61, 62, 160, 2, "up", "normal"},
-		{104, "db gonnection pool exhausted", 70, 69, 180, 3, "up", "normal"},
-		{105, "db gonnection pool exhausted", 76, 75, 195, 4, "up", "normal"},
-		{106, "db gonnection pool exhausted", 82, 81, 210, 6, "up", "high_cpu"},
-		{107, "db gonnection pool exhausted", 83, 84, 215, 7, "up", "high_memory"},
-		{108, "db gonnection pool exhausted", 85, 86, 220, 7, "up", "high_latency"},
-		{109, "db gonnection pool exhausted", 87, 85, 225, 8, "up", "error_spike"},
-		{110, "db gonnection pool exhausted", 88, 87, 235, 9, "down", "service_failure"},
+		{101, "notification_service", 150, 46, 120, 0, "up", "DNS Resolution Failure"},
+		{102, "notification_service", 51, 54, 140, 1, "up", "DNS Resolution Failure"},
+		{103, "notification_service", 61, 62, 250, 5, "up", "DNS Resolution Failure"},
+		{104, "notification_service", 70, 69, 280, 7, "up", "DNS Resolution Failure"},
+
+		{105, "payment_service", 76, 75, 195, 4, "up", "DNS Resolution Failure"},
+		{106, "payment_service", 72, 71, 210, 6, "up", "DNS Resolution Failure"},
+		{107, "payment_service", 73, 74, 215, 7, "up", "DNS Resolution Failure"},
+
+		{108, "authentication_service", 75, 76, 120, 3, "up", "DNS Resolution Failure"},
+		{109, "authentication_service", 77, 75, 225, 8, "up", "DNS Resolution Failure"},
+		{110, "authentication_service", 78, 77, 235, 9, "down", "DNS Resolution Failure"},
 
 		// ==================== SERVICE 12 ====================
-		{111, "dns resolution failure", 150, 48, 125, 0, "up", "normal"},
-		{112, "dns resolution failure", 53, 56, 150, 1, "up", "normal"},
-		{113, "dns resolution failure", 63, 62, 165, 2, "up", "normal"},
-		{114, "dns resolution failure", 71, 70, 180, 3, "up", "normal"},
-		{115, "dns resolution failure", 78, 77, 195, 4, "up", "normal"},
-		{116, "dns resolution failure", 81, 82, 205, 6, "up", "high_cpu"},
-		{117, "dns resolution failure", 84, 83, 215, 7, "up", "high_memory"},
-		{118, "dns resolution failure", 86, 85, 220, 7, "up", "high_latency"},
-		{119, "dns resolution failure", 83, 87, 225, 8, "up", "error_spike"},
-		{120, "dns resolution failure", 87, 86, 230, 9, "down", "service_failure"},
+		{111, "notification_service", 150, 48, 125, 0, "up", "Message Queue Full"},
+		{112, "notification_service", 53, 56, 150, 1, "up", "Message Queue Full"},
+		{113, "notification_service", 63, 82, 265, 5, "up", "Message Queue Full"},
+		{114, "notification_service", 71, 80, 280, 7, "up", "Message Queue Full"},
 
+		{115, "order_service", 78, 77, 195, 4, "up", "Message Queue Full"},
+		{116, "order_service", 71, 82, 205, 6, "up", "Message Queue Full"},
+		{117, "order_service", 74, 83, 215, 7, "up", "Message Queue Full"},
+
+		{118, "payment_service", 76, 75, 160, 4, "up", "Message Queue Full"},
+		{119, "payment_service", 73, 87, 225, 8, "up", "Message Queue Full"},
+		{120, "payment_service", 77, 86, 230, 9, "down", "Message Queue Full"},
 		// ==================== SERVICE 13 ====================
-		{121, "message queue full", 150, 44, 120, 0, "up", "normal"},
-		{122, "message queue full", 50, 53, 145, 1, "up", "normal"},
-		{123, "message queue full", 60, 61, 160, 2, "up", "normal"},
-		{124, "message queue full", 69, 68, 180, 3, "up", "normal"},
-		{125, "message queue full", 75, 76, 195, 4, "up", "normal"},
-		{126, "message queue full", 82, 83, 210, 6, "up", "high_cpu"},
-		{127, "message queue full", 84, 85, 215, 7, "up", "high_memory"},
-		{128, "message queue full", 85, 86, 220, 7, "up", "high_latency"},
-		{129, "message queue full", 87, 84, 225, 8, "up", "error_spike"},
-		{130, "message queue full", 88, 87, 235, 9, "down", "service_failure"},
+		{121, "payment_service", 150, 44, 120, 0, "up", "High Latency"},
+		{122, "payment_service", 50, 53, 145, 1, "up", "High Latency"},
+		{123, "payment_service", 60, 61, 220, 6, "up", "High Latency"},
+		{124, "payment_service", 69, 68, 240, 6, "up", "High Latency"},
+
+		{125, "order_service", 75, 76, 195, 4, "up", "High Latency"},
+		{126, "order_service", 72, 73, 210, 6, "up", "High Latency"},
+		{127, "order_service", 74, 75, 215, 7, "up", "High Latency"},
+
+		{128, "database_connection", 75, 76, 150, 4, "up", "High Latency"},
+		{129, "database_connection", 77, 74, 225, 8, "up", "High Latency"},
+		{130, "database_connection", 78, 77, 235, 9, "down", "High Latency"},
 
 		// ==================== SERVICE 14 ====================
-		{131, "high latency", 150, 47, 130, 0, "up", "normal"},
-		{132, "high latency", 55, 54, 150, 1, "up", "normal"},
-		{133, "high latency", 65, 62, 165, 2, "up", "normal"},
-		{134, "high latency", 72, 70, 180, 3, "up", "normal"},
-		{135, "high latency", 79, 77, 195, 4, "up", "normal"},
-		{136, "high latency", 81, 82, 205, 6, "up", "high_cpu"},
-		{137, "high latency", 83, 84, 215, 7, "up", "high_memory"},
-		{138, "high latency", 86, 85, 220, 7, "up", "high_latency"},
-		{139, "high latency", 87, 86, 225, 8, "up", "error_spike"},
-		{140, "high latency", 84, 88, 235, 9, "down", "service_failure"},
+		{131, "payment_service", 150, 47, 130, 0, "up", "Rate Limit Breach"},
+		{132, "payment_service", 55, 54, 150, 1, "up", "Rate Limit Breach"},
+		{133, "payment_service", 65, 62, 250, 6, "up", "Rate Limit Breach"},
+		{134, "payment_service", 72, 70, 240, 7, "up", "Rate Limit Breach"},
 
+		{135, "authentication_service", 79, 77, 195, 3, "up", "Rate Limit Breach"},
+		{136, "authentication_service", 71, 72, 205, 6, "up", "Rate Limit Breach"},
+		{137, "authentication_service", 73, 74, 215, 7, "up", "Rate Limit Breach"},
+
+		{138, "notification_service", 76, 75, 220, 4, "up", "Rate Limit Breach"},
+		{139, "notification_service", 77, 76, 225, 8, "up", "Rate Limit Breach"},
+		{140, "notification_service", 74, 78, 235, 9, "down", "Rate Limit Breach"},
 		// ==================== SERVICE 15 ====================
-		{141, "rate limit breach", 150, 45, 125, 0, "up", "normal"},
-		{142, "rate limit breach", 52, 55, 145, 1, "up", "normal"},
-		{143, "rate limit breach", 62, 60, 165, 2, "up", "normal"},
-		{144, "rate limit breach", 70, 69, 180, 3, "up", "normal"},
-		{145, "rate limit breach", 77, 75, 195, 4, "up", "normal"},
-		{146, "rate limit breach", 82, 81, 210, 6, "up", "high_cpu"},
-		{147, "rate limit breach", 84, 83, 215, 7, "up", "high_memory"},
-		{148, "rate limit breach", 85, 86, 220, 7, "up", "high_latency"},
-		{149, "rate limit breach", 87, 85, 225, 8, "up", "error_spike"},
-		{150, "rate limit breach", 88, 87, 230, 9, "down", "service_failure"},
+		{141, "database_connection", 150, 45, 125, 0, "up", "Slow Database Query"},
+		{142, "database_connection", 52, 55, 145, 1, "up", "Slow Database Query"},
+		{143, "database_connection", 82, 60, 265, 8, "up", "Slow Database Query"},
+		{144, "database_connection", 90, 69, 280, 9, "up", "Slow Database Query"},
+
+		{145, "payment_service", 77, 75, 195, 3, "up", "Slow Database Query"},
+		{146, "payment_service", 82, 71, 210, 6, "up", "Slow Database Query"},
+		{147, "payment_service", 84, 73, 215, 7, "up", "Slow Database Query"},
+
+		{148, "order_service", 75, 76, 150, 4, "up", "Slow Database Query"},
+		{149, "order_service", 87, 75, 225, 8, "up", "Slow Database Query"},
+		{150, "order_service", 88, 77, 230, 9, "down", "Slow Database Query"},
 
 		// ==================== SERVICE 16 ====================
-		{151, "slow database query", 150, 48, 120, 0, "up", "normal"},
-		{152, "slow database query", 54, 55, 145, 1, "up", "normal"},
-		{153, "slow database query", 64, 63, 165, 2, "up", "normal"},
-		{154, "slow database query", 73, 70, 180, 3, "up", "normal"},
-		{155, "slow database query", 78, 77, 195, 4, "up", "normal"},
-		{156, "slow database query", 81, 82, 205, 6, "up", "high_cpu"},
-		{157, "slow database query", 83, 84, 215, 7, "up", "high_memory"},
-		{158, "slow database query", 85, 86, 220, 7, "up", "high_latency"},
-		{159, "slow database query", 87, 85, 225, 8, "up", "error_spike"},
-		{160, "slow database query", 88, 87, 235, 9, "down", "service_failure"},
+		{151, "payment_service", 150, 48, 120, 0, "up", "normal"},
+		{152, "notifiction_service", 54, 55, 145, 1, "up", "normal"},
+		{153, "database_connection", 64, 63, 165, 2, "up", "normal"},
+		{154, "configuration_service", 73, 70, 180, 3, "up", "normal"},
+		{155, "order_service", 78, 77, 195, 4, "up", "normal"},
+		{156, "authentication_service", 81, 82, 205, 6, "up", "normal"},
+		{157, "payment_service", 83, 84, 215, 7, "up", "normal"},
+		{158, "notifiction_service", 85, 86, 220, 7, "up", "normal"},
+		{159, "database_connection", 87, 85, 225, 8, "up", "normal"},
+		{160, "order_service", 88, 87, 235, 9, "down", "normal"},
 	}
 
 	for _, record := range records {

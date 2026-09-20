@@ -18,23 +18,21 @@ func ProcessHealthEvent(
 	alphaEvent events.Event,
 	health models.Health,
 ) {
-	// Alpha tells Telemetry which service to process.
-	// We use ONLY the service name for source-data retrieval.
-	serviceName := strings.TrimSpace(
-		strings.ToLower(health.Service),
-	)
+	// Alpha sends the failure type in the "service" field.
+	// Telemetry treats that value as a failure type.
+	failureType := strings.TrimSpace(health.Service)
 
-	if serviceName == "" {
-		slog.Error("Alpha event did not contain a service name")
+	if failureType == "" {
+		slog.Error("Alpha event did not contain a failure type")
 		return
 	}
 
-	// Retrieve all source telemetry records for this service.
-	records, err := sourceRepo.GetByService(serviceName)
+	// Retrieve source telemetry records using the failure type.
+	records, err := sourceRepo.GetByFailureType(failureType)
 	if err != nil {
 		slog.Error(
 			"failed to retrieve source telemetry",
-			"service", serviceName,
+			"failure_type", failureType,
 			"error", err,
 		)
 		return
@@ -42,20 +40,22 @@ func ProcessHealthEvent(
 
 	if len(records) == 0 {
 		slog.Warn(
-			"no source telemetry found for service",
-			"service", serviceName,
+			"no source telemetry found for failure type",
+			"failure_type", failureType,
 		)
 		return
 	}
 
 	slog.Info(
 		"retrieved source telemetry records",
-		"service", serviceName,
+		"failure_type", failureType,
 		"record_count", len(records),
 	)
 
-	// Process every source telemetry record one by one.
+	// Process every matching source telemetry record.
 	for _, record := range records {
+
+		// The service name comes from the database record.
 		payload := models.Payload{
 			FailureType:   record.FailureType,
 			Service:       record.Service,
@@ -81,6 +81,7 @@ func ProcessHealthEvent(
 		}
 
 		if err := ValidateTelemetry(telemetryCheck); err != nil {
+
 			invalidEvent, eventErr := events.New(
 				events.EventTypeTelemetryReceived,
 				"telemetry-service",
@@ -137,6 +138,7 @@ func ProcessHealthEvent(
 		}
 
 		// 3. CREATE CHARLIE PAYLOAD
+		// Service comes from the database record.
 		charliePayload := models.CharlieTelemetry{
 			CPUUsage:     payload.CPUUsage,
 			MemoryUsage:  payload.MemoryUsage,

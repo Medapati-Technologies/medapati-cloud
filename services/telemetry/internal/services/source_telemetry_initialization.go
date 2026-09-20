@@ -9,15 +9,6 @@ import (
 func InitializeSourceTelemetryData(
 	sourceRepo *repository.SourceTelemetryRepository,
 ) {
-	// Create the source telemetry table.
-	if err := sourceRepo.CreateTable(); err != nil {
-		slog.Error(
-			"failed to create source telemetry table",
-			"error", err,
-		)
-		return
-	}
-
 	// Initialize source telemetry data.
 	if err := sourceRepo.InsertSourceTelemetry(); err != nil {
 		slog.Error(
