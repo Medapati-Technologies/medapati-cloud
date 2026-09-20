@@ -94,6 +94,12 @@ func StartIncidentSubscriber(
 
 			slog.Info("Impact calculation completed", "incidentId", impactPayload.IncidentID, "traceId", event.TraceID, "severity", impactPayload.Severity, "affectedServices", len(impactPayload.AffectedServices))
 
+			if err := UpdateIncidentState(context.Background(), IncidentStateEndpoint(impactPayload.IncidentID), "INVESTIGATING"); err != nil {
+				slog.Error("failed to update incident state before impact completion event", "incidentId", impactPayload.IncidentID, "traceId", event.TraceID, "error", err)
+				return
+			}
+			slog.Info("Incident state updated before impact completion event", "incidentId", impactPayload.IncidentID, "traceId", event.TraceID, "newState", "INVESTIGATING")
+
 			impactEvent, err := pkgEvents.New(
 				pkgEvents.EventTypeImpactCalculated,
 				"impact-service",
@@ -111,12 +117,6 @@ func StartIncidentSubscriber(
 				return
 			}
 			slog.Info("Impact event published", "incidentId", impactPayload.IncidentID, "traceId", event.TraceID, "subject", pkgEvents.SubjectImpactAssessed, "severity", impactPayload.Severity)
-
-			if err := UpdateIncidentState(context.Background(), IncidentStateEndpoint(impactPayload.IncidentID), "INVESTIGATING"); err != nil {
-				slog.Error("failed to update incident state", "incidentId", impactPayload.IncidentID, "traceId", event.TraceID, "error", err)
-				return
-			}
-			slog.Info("Incident state update requested", "incidentId", impactPayload.IncidentID, "traceId", event.TraceID, "newState", "INVESTIGATING")
 		},
 	)
 }
