@@ -11,15 +11,10 @@ services:
       POSTGRES_PASSWORD: medapati_cloud
       POSTGRES_DB: medapati_cloud
     volumes:
+      - postgres_data:/var/lib/postgresql/data
       - ./services/incident/internal/repository/schema.sql:/docker-entrypoint-initdb.d/01-incidents.sql:ro
-      - ./services/recovery/repository/schema.sql:/docker-entrypoint-initdb.d/02-recoveries.sql:ro
     ports:
       - "5432:5432"
-    # Named volume so the data survives a container recreate. Without it every
-    # "docker compose up" that rebuilds the container silently wipes the
-    # database, including validation-service's audit trail of past results.
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
     networks:
       - medapati-network
     healthcheck:
@@ -53,6 +48,20 @@ services:
     networks:
       - medapati-network
 
+  recovery-migrate:
+    image: migrate/migrate:v4.19.1
+    volumes:
+      - ./services/recovery/migrations:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable&x-migrations-table=recovery_schema_migrations
+      - up
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - medapati-network
+
   recovery:
     build:
       context: .
@@ -63,11 +72,28 @@ services:
       - PORT=8008
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
+      - INCIDENT_SERVICE_URL=${INCIDENT_SERVICE_URL:-}
     depends_on:
       postgres:
         condition: service_healthy
+      recovery-migrate:
+        condition: service_completed_successfully
       nats:
         condition: service_started
+    networks:
+      - medapati-network
+
+  validation-migrate:
+    image: migrate/migrate:v4.19.1
+    volumes:
+      - ./services/validation/migrations:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable&x-migrations-table=validation_schema_migrations
+      - up
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - medapati-network
 
@@ -81,10 +107,11 @@ services:
       - PORT=8009
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
-      - VALIDATION_HEALTH_URLS=
     depends_on:
       postgres:
         condition: service_healthy
+      validation-migrate:
+        condition: service_completed_successfully
       nats:
         condition: service_started
     networks:

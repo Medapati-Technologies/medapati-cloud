@@ -10,7 +10,7 @@ const (
 type RecoveryPayload struct {
 	RecoveryID  string `json:"recoveryId"`
 	IncidentID  string `json:"incidentId"`
-	ServiceName string `json:"serviceName"`
+	Target      string `json:"target"` // Recovery identifies the service here.
 	WorkflowID  string `json:"workflowId,omitempty"`
 	TraceID     string `json:"traceId,omitempty"`
 	Status      string `json:"status"`
@@ -23,11 +23,11 @@ type RecoveryPayload struct {
 type ValidationPayload struct {
 	// TraceID is not repeated here: it already travels on the Event envelope,
 	// and consumers read it from there.
-	RecoveryID  string        `json:"recoveryId"`
-	IncidentID  string        `json:"incidentId"`
-	ServiceName string        `json:"serviceName"`
-	Status      string        `json:"status"` // "passed" or "failed"
-	Checks      []CheckResult `json:"checks"`
-	Message     string        `json:"message,omitempty"`
-	RequestID   string        `json:"requestId,omitempty"`
+	RecoveryID       string        `json:"recoveryId"`
+	IncidentID       string        `json:"incidentId"`
+	ServiceName      string        `json:"serviceName"`
+	ValidationStatus string        `json:"validationStatus"` // "success" or "failed"
+	Checks           []CheckResult `json:"checks"`
+	Message          string        `json:"message,omitempty"`
+	RequestID        string        `json:"requestId,omitempty"`
 }

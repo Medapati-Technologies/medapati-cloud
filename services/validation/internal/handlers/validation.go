@@ -65,7 +65,7 @@ type triggerValidationRequest struct {
 	RecoveryTraceID string `json:"recoveryTraceId"`
 	CorrelationID   string `json:"correlationId"`
 	IncidentID      string `json:"incidentId"`
-	ServiceName     string `json:"serviceName"`
+	Target          string `json:"target"`
 	Status          string `json:"status"`
 	InitiatedBy     string `json:"initiatedBy"`
 }
@@ -77,7 +77,7 @@ type createValidationRequest struct {
 	CorrelationID   string `json:"correlationId"`
 	RecoveryID      string `json:"recoveryId"`
 	IncidentID      string `json:"incidentId"`
-	ServiceName     string `json:"serviceName"`
+	Target          string `json:"target"`
 	Status          string `json:"status"`
 	InitiatedBy     string `json:"initiatedBy"`
 }
@@ -116,7 +116,7 @@ func (h *Handler) CreateValidation(c *gin.Context) {
 	payload := models.RecoveryPayload{
 		RecoveryID:  body.RecoveryID,
 		IncidentID:  body.IncidentID,
-		ServiceName: body.ServiceName,
+		Target:      body.Target,
 		TraceID:     body.RecoveryTraceID,
 		Status:      body.Status,
 		InitiatedBy: body.InitiatedBy,
@@ -148,7 +148,7 @@ func (h *Handler) TriggerValidation(c *gin.Context) {
 	payload := models.RecoveryPayload{
 		RecoveryID:  recoveryID,
 		IncidentID:  body.IncidentID,
-		ServiceName: body.ServiceName,
+		Target:      body.Target,
 		TraceID:     body.RecoveryTraceID,
 		Status:      body.Status,
 		InitiatedBy: body.InitiatedBy,
@@ -192,6 +192,16 @@ func (h *Handler) GetValidationByRecoveryID(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, validation)
+}
+
+// GetValidationStatus returns only the frontend-facing verdict for a recovery.
+func (h *Handler) GetValidationStatus(c *gin.Context) {
+	validation, exists := h.manager.GetByRecoveryID(c.Param("recoveryId"))
+	if !exists {
+		c.JSON(http.StatusNotFound, gin.H{"error": "no validation found for this recovery"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": validation.Status})
 }
 
 func statusForError(err error) int {

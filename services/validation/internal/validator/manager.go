@@ -1,23 +1,56 @@
 package validator
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
 	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 
+	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/incident"
 	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/models"
 	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/storage"
 )
 
 type Manager struct {
-	store storage.Storage
-	nc    *sharednats.Client
+	store         storage.Storage
+	nc            *sharednats.Client
+	incidentState IncidentStateUpdater
 }
 
-func NewManager(store storage.Storage, nc *sharednats.Client) *Manager {
-	return &Manager{store: store, nc: nc}
+type IncidentStateUpdater interface {
+	UpdateState(context.Context, string, string) error
+}
+
+func NewManager(store storage.Storage, nc *sharednats.Client, incidentState IncidentStateUpdater) *Manager {
+	return &Manager{store: store, nc: nc, incidentState: incidentState}
+}
+
+// MarkInProgress records RecoveryStarted for the frontend without publishing a
+// terminal ValidationCompleted event.
+func (m *Manager) MarkInProgress(payload models.RecoveryPayload, traceID string) error {
+	if traceID == "" {
+		return ErrMissingTraceID
+	}
+	if strings.TrimSpace(payload.RecoveryID) == "" {
+		return fmt.Errorf("recoveryId is required to track validation progress")
+	}
+	if existing, found := m.store.Get(traceID); found && existing.Status != models.StatusInProgress {
+		return nil // A late or duplicate start must not replace a terminal verdict.
+	}
+	return m.store.Save(&models.Validation{
+		TraceID:     traceID,
+		RecoveryID:  payload.RecoveryID,
+		IncidentID:  payload.IncidentID,
+		ServiceName: strings.TrimSpace(payload.Target),
+		Status:      models.StatusInProgress,
+		Checks:      []models.CheckResult{},
+		Message:     "Validation in progress; waiting for recovery to complete",
+		ValidatedAt: time.Now().UTC(),
+		InitiatedBy: payload.InitiatedBy,
+		RequestID:   payload.RequestID,
+	})
 }
 
 // RunValidation runs the check suite, persists the result, and publishes the verdict.
@@ -31,13 +64,14 @@ func (m *Manager) RunValidation(payload models.RecoveryPayload, traceID, correla
 	checks := runChecks(payload, traceID)
 
 	status := VerifyRecoveryOutcome(checks)
-	message := summarize(payload.ServiceName, status, checks)
+	serviceName := strings.TrimSpace(payload.Target)
+	message := summarize(serviceName, status, checks)
 
 	validation := &models.Validation{
 		TraceID:     traceID,
 		RecoveryID:  payload.RecoveryID,
 		IncidentID:  payload.IncidentID,
-		ServiceName: payload.ServiceName,
+		ServiceName: serviceName,
 		Status:      status,
 		Checks:      checks,
 		Message:     message,
@@ -50,7 +84,21 @@ func (m *Manager) RunValidation(payload models.RecoveryPayload, traceID, correla
 		return nil, err
 	}
 
-	m.publishValidationCompleted(validation, correlationID)
+	// Charlie team's contract requires the state change before the completion
+	// event. Under the agreed workflow policy, 4/4 report checks permit this
+	// transition; they do not prove the client service is healthy.
+	if status == models.StatusPassed {
+		if m.incidentState == nil {
+			return validation, fmt.Errorf("Incident Service state updater is not configured")
+		}
+		if err := m.incidentState.UpdateState(context.Background(), payload.IncidentID, incident.StateResolved); err != nil {
+			return validation, fmt.Errorf("resolve incident %s: %w", payload.IncidentID, err)
+		}
+	}
+
+	if err := m.publishValidationCompleted(validation, correlationID); err != nil {
+		return validation, err
+	}
 
 	return validation, nil
 }
@@ -76,8 +124,12 @@ func summarize(serviceName string, status models.ValidationStatus, checks []mode
 		failures = append(failures, c.Name+": "+reason)
 	}
 
+	verdict := "failed"
+	if status == models.StatusPassed {
+		verdict = "passed"
+	}
 	summary := fmt.Sprintf("%s %s validation - %d of %d checks passed",
-		serviceName, status, passed, len(checks))
+		serviceName, verdict, passed, len(checks))
 
 	if len(failures) > 0 {
 		summary += "; " + strings.Join(failures, "; ")

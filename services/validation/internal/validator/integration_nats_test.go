@@ -4,18 +4,99 @@ package validator
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	sharedevents "github.com/medapati-cloud/medapati-cloud/pkg/events"
 	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 
+	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/incident"
 	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/models"
 	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/storage"
 )
 
+func TestIntegration_IncidentStateBeforeCompletionEvent(t *testing.T) {
+	const trace = "trace-incident-state-order"
+	patched := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/api/v1/incidents/inc-int-order/state" {
+			t.Errorf("unexpected Incident request: %s %s", r.Method, r.URL.Path)
+		}
+		close(patched)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	watcher := listen(t, connect(t), trace)
+	m := NewManager(storage.NewMemoryStore(), connect(t), incident.NewClient(server.URL))
+	payload := samplePayload()
+	payload.IncidentID = "inc-int-order"
+	payload.TraceID = trace
+	if _, err := m.RunValidation(payload, trace, ""); err != nil {
+		t.Fatal(err)
+	}
+	event := awaitEvent(t, watcher)
+	select {
+	case <-patched:
+	default:
+		t.Fatalf("ValidationCompleted arrived before Incident accepted RESOLVED: %+v", event)
+	}
+}
+
+func TestIntegration_IncidentRejectionPreventsCompletionEvent(t *testing.T) {
+	const trace = "trace-incident-state-rejected"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "invalid transition", http.StatusBadRequest)
+	}))
+	defer server.Close()
+
+	watcher := listen(t, connect(t), trace)
+	m := NewManager(storage.NewMemoryStore(), connect(t), incident.NewClient(server.URL))
+	payload := samplePayload()
+	payload.TraceID = trace
+	if _, err := m.RunValidation(payload, trace, ""); err == nil || !strings.Contains(err.Error(), "HTTP 400") {
+		t.Fatalf("expected Incident rejection, got %v", err)
+	}
+	select {
+	case event := <-watcher:
+		t.Fatalf("published after Incident rejected state change: %+v", event)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
 const eventWait = 5 * time.Second
+
+func TestIntegration_ClosedNATSRejectsSubscribeAndPublish(t *testing.T) {
+	nc := connect(t)
+	if err := nc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for nc.IsConnected() {
+		if time.Now().After(deadline) {
+			t.Fatal("NATS connection did not close after draining")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	m := NewManager(storage.NewMemoryStore(), nc, &fakeIncidentState{})
+	if err := m.Subscribe(); err == nil {
+		t.Fatal("closed NATS connection accepted a subscription")
+	}
+	v, err := m.RunValidation(samplePayload(), "trace-closed-nats", "")
+	if err == nil || !strings.Contains(err.Error(), "publish ValidationCompleted") {
+		t.Fatalf("expected publish failure, got %v", err)
+	}
+	if v == nil {
+		t.Fatal("stored validation was not returned with the publish error")
+	}
+	if _, found := m.GetValidation(v.TraceID); !found {
+		t.Fatal("publish failure lost the stored validation")
+	}
+}
 
 func natsURL() string {
 	if u := os.Getenv("NATS_URL"); u != "" {
@@ -94,7 +175,7 @@ func startManager(t *testing.T, traceID string) (*Manager, <-chan sharedevents.E
 
 	watcher := listen(t, connect(t), traceID)
 
-	m := NewManager(storage.NewMemoryStore(), connect(t))
+	m := NewManager(storage.NewMemoryStore(), connect(t), &fakeIncidentState{})
 	if err := m.Subscribe(); err != nil {
 		t.Fatalf("subscribe failed: %v", err)
 	}
@@ -112,7 +193,7 @@ func TestIntegration_RecoveryCompleted_ReportedSuccessPasses(t *testing.T) {
 	input := models.RecoveryPayload{
 		RecoveryID:  "rec-int-1",
 		IncidentID:  "inc-int-1",
-		ServiceName: "payments",
+		Target:      "payments",
 		TraceID:     trace,
 		Status:      "completed",
 		InitiatedBy: "integration-test",
@@ -128,11 +209,17 @@ func TestIntegration_RecoveryCompleted_ReportedSuccessPasses(t *testing.T) {
 	if evt.Source != models.ValidationSource {
 		t.Errorf("wrong source: %s", evt.Source)
 	}
-	if p.Status != string(models.StatusPassed) {
-		t.Errorf("expected passed, got %s (%s)", p.Status, p.Message)
+	if p.ValidationStatus != string(models.StatusPassed) {
+		t.Errorf("expected success, got %s (%s)", p.ValidationStatus, p.Message)
 	}
 	if p.RecoveryID != "rec-int-1" {
 		t.Errorf("recoveryId not carried through: %q", p.RecoveryID)
+	}
+	if err := sharedevents.Validate(evt); err != nil {
+		t.Errorf("published event does not follow the shared envelope: %v", err)
+	}
+	if p.Message != "payments passed validation - 4 of 4 checks passed" || len(p.Checks) != 4 {
+		t.Errorf("event is missing the complete validation result: %+v", p)
 	}
 }
 
@@ -142,19 +229,19 @@ func TestIntegration_RecoveryCompleted_ReportedFailureFails(t *testing.T) {
 	_, watcher := startManager(t, trace)
 
 	input := models.RecoveryPayload{
-		RecoveryID:  "rec-int-2",
-		IncidentID:  "inc-int-2",
-		ServiceName: "payments",
-		TraceID:     trace,
-		Status:      "failed",
-		Error:       "executor unavailable",
+		RecoveryID: "rec-int-2",
+		IncidentID: "inc-int-2",
+		Target:     "payments",
+		TraceID:    trace,
+		Status:     "failed",
+		Error:      "executor unavailable",
 	}
 	publishRecoveryCompleted(t, connect(t), trace, input)
 
 	p := decodePayload(t, awaitEvent(t, watcher))
 
-	if p.Status != string(models.StatusFailed) {
-		t.Fatalf("a failed recovery published %q downstream", p.Status)
+	if p.ValidationStatus != string(models.StatusFailed) {
+		t.Fatalf("a failed recovery published %q downstream", p.ValidationStatus)
 	}
 	if p.Message == "" {
 		t.Error("failure reason did not survive the event round trip")
@@ -166,8 +253,8 @@ func TestIntegration_TraceIDIsPropagatedUnchanged(t *testing.T) {
 	const trace = "trace-must-survive-unchanged"
 	_, watcher := startManager(t, trace)
 	publishRecoveryCompleted(t, connect(t), trace, models.RecoveryPayload{
-		RecoveryID:  "rec-int-3",
-		ServiceName: "payments",
+		RecoveryID: "rec-int-3",
+		Target:     "payments",
 	})
 
 	evt := awaitEvent(t, watcher)
@@ -181,8 +268,8 @@ func TestIntegration_CorrelationIDIsNotFabricated(t *testing.T) {
 	_, watcher := startManager(t, "trace-corr-check")
 
 	publishRecoveryCompleted(t, connect(t), "trace-corr-check", models.RecoveryPayload{
-		RecoveryID:  "rec-int-4",
-		ServiceName: "payments",
+		RecoveryID: "rec-int-4",
+		Target:     "payments",
 	})
 
 	if evt := awaitEvent(t, watcher); evt.CorrelationID != "" {
@@ -199,7 +286,7 @@ func TestIntegration_RecoveryStartedIsIgnored(t *testing.T) {
 		"recovery-service",
 		"trace-started-only",
 		"",
-		models.RecoveryPayload{RecoveryID: "rec-int-5", ServiceName: "payments"},
+		models.RecoveryPayload{RecoveryID: "rec-int-5", Target: "payments"},
 	)
 	if err != nil {
 		t.Fatalf("build event: %v", err)
@@ -246,18 +333,18 @@ func TestIntegration_MalformedPayloadDoesNotPublish(t *testing.T) {
 func TestIntegration_IncompletePayloadFailsDownstream(t *testing.T) {
 
 	watcher := listen(t, connect(t), "trace-unknown-svc")
-	m := NewManager(storage.NewMemoryStore(), connect(t))
+	m := NewManager(storage.NewMemoryStore(), connect(t), &fakeIncidentState{})
 	if err := m.Subscribe(); err != nil {
 		t.Fatalf("subscribe failed: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
 
 	publishRecoveryCompleted(t, connect(t), "trace-unknown-svc", models.RecoveryPayload{
-		RecoveryID:  "rec-int-6",
-		ServiceName: "payments",
+		RecoveryID: "rec-int-6",
+		Target:     "payments",
 	})
 
-	if p := decodePayload(t, awaitEvent(t, watcher)); p.Status != string(models.StatusFailed) {
-		t.Errorf("incomplete payload should fail, got %s", p.Status)
+	if p := decodePayload(t, awaitEvent(t, watcher)); p.ValidationStatus != string(models.StatusFailed) {
+		t.Errorf("incomplete payload should fail, got %s", p.ValidationStatus)
 	}
 }

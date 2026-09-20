@@ -1,8 +1,8 @@
 package validator
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"log"
 
 	sharedevents "github.com/medapati-cloud/medapati-cloud/pkg/events"
@@ -12,13 +12,23 @@ import (
 
 // Subscribe consumes RecoveryStarted / RecoveryCompleted from recovery-service.
 func (m *Manager) Subscribe() error {
+	if m.nc == nil || !m.nc.IsConnected() {
+		return errors.New("NATS is not connected")
+	}
 	return m.nc.Subscribe(sharedevents.SubjectRecoveryCompleted, m.handleRecoveryEvent)
 }
 
 func (m *Manager) handleRecoveryEvent(evt sharedevents.Event) {
 	switch evt.EventType {
 	case sharedevents.EventTypeRecoveryStarted:
-		log.Println("Recovery started, awaiting completion before validating:", evt.CorrelationID)
+		var payload models.RecoveryPayload
+		if err := json.Unmarshal(evt.Payload, &payload); err != nil {
+			log.Println("Failed to decode RecoveryStarted payload:", err)
+			return
+		}
+		if err := m.MarkInProgress(payload, evt.TraceID); err != nil {
+			log.Println("Failed to record validation in progress for recovery", payload.RecoveryID, ":", err)
+		}
 		return
 
 	case sharedevents.EventTypeRecoveryCompleted:
@@ -27,10 +37,6 @@ func (m *Manager) handleRecoveryEvent(evt sharedevents.Event) {
 			log.Println("Failed to decode RecoveryCompleted payload:", err)
 			return
 		}
-		var formatted bytes.Buffer
-		_ = json.Indent(&formatted, evt.Payload, "", "  ")
-		log.Printf("RecoveryCompleted payload:\n%s", formatted.String())
-
 		// TraceID passes through unchanged; this service never mints one.
 		if _, err := m.RunValidation(payload, evt.TraceID, evt.CorrelationID); err != nil {
 			log.Println("Validation run failed for recovery", payload.RecoveryID, ":", err)

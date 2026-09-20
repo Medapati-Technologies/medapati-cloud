@@ -12,12 +12,12 @@ import (
 func runChecks(payload models.RecoveryPayload, envelopeTraceID string) []models.CheckResult {
 	recoveryID := strings.TrimSpace(payload.RecoveryID)
 	incidentID := strings.TrimSpace(payload.IncidentID)
-	serviceName := strings.TrimSpace(payload.ServiceName)
+	serviceName := strings.TrimSpace(payload.Target)
 	traceID := strings.TrimSpace(payload.TraceID)
 
 	checks := []models.CheckResult{
 		{Name: "recovery-acknowledged", Passed: recoveryID != "", Message: "recoveryId present"},
-		{Name: "payload-complete", Passed: incidentID != "" && serviceName != "", Message: "incidentId and serviceName present"},
+		{Name: "payload-complete", Passed: incidentID != "" && serviceName != "", Message: "incidentId and target present"},
 		{Name: "trace-propagated", Passed: traceID != "" && traceID == envelopeTraceID, Message: "payload traceId matches event traceId"},
 		{Name: "recovery-outcome", Passed: payload.Status == "completed", Message: fmt.Sprintf("recovery reported %q", payload.Status)},
 	}
@@ -25,7 +25,7 @@ func runChecks(payload models.RecoveryPayload, envelopeTraceID string) []models.
 		checks[0].Message = "recoveryId is required"
 	}
 	if !checks[1].Passed {
-		checks[1].Message = "incidentId and serviceName are required"
+		checks[1].Message = "incidentId and target are required"
 	}
 	if !checks[2].Passed {
 		checks[2].Message = "payload traceId must match the event traceId"

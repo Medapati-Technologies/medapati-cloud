@@ -15,6 +15,7 @@ import (
 	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 
 	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/handlers"
+	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/incident"
 	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/middleware"
 	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/storage"
 	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/validator"
@@ -41,19 +42,15 @@ func main() {
 
 	nc, err := sharednats.Connect(cfg.NATSURL)
 	if err != nil {
-		log.Println("⚠️ NATS connection failed:", err)
-		nc = nil
-	} else {
-		defer nc.Close()
+		log.Fatalf("❌ Failed to connect to NATS: %v", err)
 	}
+	defer nc.Close()
 
-	manager := validator.NewManager(store, nc)
+	manager := validator.NewManager(store, nc, incident.NewClient(cfg.IncidentServiceURL))
 
-	if nc != nil {
-		// pkg/nats manages the subscription internally; Close() drains it.
-		if err := manager.Subscribe(); err != nil {
-			log.Println("⚠️ Failed to subscribe to recovery events:", err)
-		}
+	// pkg/nats manages the subscription internally; Close() drains it.
+	if err := manager.Subscribe(); err != nil {
+		log.Fatalf("❌ Failed to subscribe to recovery events: %v", err)
 	}
 
 	handler := handlers.NewHandler(manager, pgDB, nc)
@@ -67,6 +64,7 @@ func main() {
 	router.GET("/validations", handler.ListValidations)
 	router.GET("/validations/:traceId", handler.GetValidation)
 	router.GET("/validations/by-recovery/:recoveryId", handler.GetValidationByRecoveryID)
+	router.GET("/validations/by-recovery/:recoveryId/status", handler.GetValidationStatus)
 	// POST /validations is the sprint-sheet path; /validate/:recoveryId is the original.
 	router.POST("/validations", handler.CreateValidation)
 	router.POST("/validate/:recoveryId", handler.TriggerValidation)

@@ -42,10 +42,15 @@ func (s *PostgresStore) Save(v *models.Validation) error {
 			checks, message, validated_at, initiated_by, request_id
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		ON CONFLICT (trace_id) DO UPDATE SET
+			recovery_id = EXCLUDED.recovery_id,
+			incident_id = EXCLUDED.incident_id,
+			service_name = EXCLUDED.service_name,
 			status = EXCLUDED.status,
 			checks = EXCLUDED.checks,
 			message = EXCLUDED.message,
-			validated_at = EXCLUDED.validated_at
+			validated_at = EXCLUDED.validated_at,
+			initiated_by = EXCLUDED.initiated_by,
+			request_id = EXCLUDED.request_id
 	`,
 		v.TraceID, v.RecoveryID, v.IncidentID, v.ServiceName, v.Status,
 		checksJSON, v.Message, v.ValidatedAt, v.InitiatedBy, v.RequestID,

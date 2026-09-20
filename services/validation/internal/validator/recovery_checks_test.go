@@ -11,11 +11,11 @@ const envTrace = "trace-1"
 
 func goodPayload() models.RecoveryPayload {
 	return models.RecoveryPayload{
-		RecoveryID:  "rec-1",
-		IncidentID:  "inc-1",
-		ServiceName: "payments",
-		TraceID:     envTrace,
-		Status:      "completed",
+		RecoveryID: "rec-1",
+		IncidentID: "inc-1",
+		Target:     "payments",
+		TraceID:    envTrace,
+		Status:     "completed",
 	}
 }
 
@@ -54,8 +54,8 @@ func TestRunChecks_RecoveryAcknowledgedFailsWithoutRecoveryID(t *testing.T) {
 
 func TestRunChecks_PayloadCompleteFailsOnEitherMissingField(t *testing.T) {
 	for name, mutate := range map[string]func(*models.RecoveryPayload){
-		"no incidentId":  func(p *models.RecoveryPayload) { p.IncidentID = "" },
-		"no serviceName": func(p *models.RecoveryPayload) { p.ServiceName = "" },
+		"no incidentId": func(p *models.RecoveryPayload) { p.IncidentID = "" },
+		"no target":     func(p *models.RecoveryPayload) { p.Target = "" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := goodPayload()
@@ -110,9 +110,9 @@ func TestRunChecks_OutcomeFailsWhenStatusIsMissing(t *testing.T) {
 
 func TestRunChecks_TrimsWhitespaceOnlyFields(t *testing.T) {
 	p := goodPayload()
-	p.ServiceName = "   "
+	p.Target = "   "
 
 	if c := checkByName(t, runChecks(p, envTrace), "payload-complete"); c.Passed {
-		t.Error("a whitespace-only serviceName is not a serviceName")
+		t.Error("a whitespace-only target is not a service name")
 	}
 }

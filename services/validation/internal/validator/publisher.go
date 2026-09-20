@@ -1,6 +1,8 @@
 package validator
 
 import (
+	"encoding/json"
+	"fmt"
 	"log"
 
 	sharedevents "github.com/medapati-cloud/medapati-cloud/pkg/events"
@@ -8,10 +10,9 @@ import (
 	"github.com/medapati-cloud/medapati-cloud/services/validation/internal/models"
 )
 
-func (m *Manager) publishValidationCompleted(v *models.Validation, correlationID string) {
-	if m.nc == nil {
-		log.Println("NATS not connected - skipping ValidationCompleted publish for trace", v.TraceID)
-		return
+func (m *Manager) publishValidationCompleted(v *models.Validation, correlationID string) error {
+	if m.nc == nil || !m.nc.IsConnected() {
+		return fmt.Errorf("publish ValidationCompleted for trace %s: NATS is not connected", v.TraceID)
 	}
 
 	checks := v.Checks
@@ -25,24 +26,28 @@ func (m *Manager) publishValidationCompleted(v *models.Validation, correlationID
 		v.TraceID,
 		correlationID,
 		models.ValidationPayload{
-			RecoveryID:  v.RecoveryID,
-			IncidentID:  v.IncidentID,
-			ServiceName: v.ServiceName,
-			Status:      string(v.Status),
-			Checks:      checks,
-			Message:     v.Message,
-			RequestID:   v.RequestID,
+			RecoveryID:       v.RecoveryID,
+			IncidentID:       v.IncidentID,
+			ServiceName:      v.ServiceName,
+			ValidationStatus: string(v.Status),
+			Checks:           checks,
+			Message:          v.Message,
+			RequestID:        v.RequestID,
 		},
 	)
 	if err != nil {
-		log.Println("Failed to build ValidationCompleted event:", err)
-		return
+		return fmt.Errorf("build ValidationCompleted for trace %s: %w", v.TraceID, err)
 	}
 
 	if err := m.nc.Publish(sharedevents.SubjectValidationCompleted, event); err != nil {
-		log.Println("Failed to publish ValidationCompleted:", err)
-		return
+		return fmt.Errorf("publish ValidationCompleted for trace %s: %w", v.TraceID, err)
 	}
 
-	log.Printf("Validation result published (recoveryId=%s): %s", v.RecoveryID, v.Message)
+	formatted, err := json.MarshalIndent(event, "", "  ")
+	if err != nil {
+		log.Printf("ValidationCompleted published to %s (recoveryId=%s): %s", sharedevents.SubjectValidationCompleted, v.RecoveryID, v.Message)
+		return nil
+	}
+	log.Printf("ValidationCompleted published to %s:\n%s", sharedevents.SubjectValidationCompleted, formatted)
+	return nil
 }

@@ -8,9 +8,10 @@ import (
 
 // Config uses a single DB_URL, matching every other Medapati Cloud service.
 type Config struct {
-	Port    string
-	DBURL   string
-	NATSURL string
+	Port               string
+	DBURL              string
+	NATSURL            string
+	IncidentServiceURL string
 }
 
 // LoadConfig reads .env then ../../.env; an already-set env var always wins.
@@ -21,7 +22,8 @@ func LoadConfig() *Config {
 	return &Config{
 		Port: sharedconfig.GetEnv("PORT", "8009"),
 		// No fallback: a missing value must fail loudly at startup.
-		DBURL:   sharedconfig.GetEnv("DB_URL", ""),
-		NATSURL: sharedconfig.GetEnv("NATS_URL", ""),
+		DBURL:              sharedconfig.GetEnv("DB_URL", ""),
+		NATSURL:            sharedconfig.GetEnv("NATS_URL", ""),
+		IncidentServiceURL: sharedconfig.GetEnv("INCIDENT_SERVICE_URL", ""),
 	}
 }

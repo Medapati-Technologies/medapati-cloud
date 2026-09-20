@@ -4,10 +4,12 @@ import "time"
 
 type ValidationStatus string
 
-// There is deliberately no "pending" value: every recovery reaches a terminal verdict.
+// A RecoveryStarted event creates an in-progress record until completion.
 const (
-	StatusPassed ValidationStatus = "passed"
-	StatusFailed ValidationStatus = "failed"
+	// StatusPassed keeps the internal check terminology; the API/event value is "success".
+	StatusPassed     ValidationStatus = "success"
+	StatusFailed     ValidationStatus = "failed"
+	StatusInProgress ValidationStatus = "in_progress"
 )
 
 // CheckResult captures the outcome of a single validation check.

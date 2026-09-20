@@ -1,0 +1,109 @@
+﻿=== RUN   TestServiceHealthValidation_FailsWhenAnyCheckFails
+--- PASS: TestServiceHealthValidation_FailsWhenAnyCheckFails (0.00s)
+=== RUN   TestVerifyRecoveryOutcome_FailsWhenAnyCheckFails
+--- PASS: TestVerifyRecoveryOutcome_FailsWhenAnyCheckFails (0.00s)
+=== RUN   TestOutcome_EmptyChecksCurrentlyPasses
+--- PASS: TestOutcome_EmptyChecksCurrentlyPasses (0.00s)
+=== RUN   TestValidateTelemetry_FailsIfAnySignalBad
+--- PASS: TestValidateTelemetry_FailsIfAnySignalBad (0.00s)
+=== RUN   TestEvaluateValidation_FailsOnBadHealth
+--- PASS: TestEvaluateValidation_FailsOnBadHealth (0.00s)
+=== RUN   TestEvaluateValidation_FailsOnBadTelemetry
+--- PASS: TestEvaluateValidation_FailsOnBadTelemetry (0.00s)
+=== RUN   TestEvaluateValidation_PassesOnlyWhenBothPass
+--- PASS: TestEvaluateValidation_PassesOnlyWhenBothPass (0.00s)
+=== RUN   TestServiceHealthValidation
+--- PASS: TestServiceHealthValidation (0.00s)
+=== RUN   TestVerifyRecoveryOutcome
+--- PASS: TestVerifyRecoveryOutcome (0.00s)
+=== RUN   TestValidateTelemetry
+--- PASS: TestValidateTelemetry (0.00s)
+=== RUN   TestIntegration_RecoveryCompleted_HealthyServicePasses
+2026/09/10 22:27:11 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:11 INFO subscribed to subject subject=validation.completed
+2026/09/10 22:27:11 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:11 INFO subscribed to subject subject=recovery.completed
+2026/09/10 22:27:11 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:11 INFO published event subject=recovery.completed eventType=RecoveryCompleted correlationId=""
+2026/09/10 22:27:11 INFO published event subject=validation.completed eventType=ValidationCompleted correlationId=""
+2026/09/10 22:27:11 ≡ƒôñ Published ValidationCompleted on validation.completed for validation val-76d07d27-b124-41f7-a557-53369adfa7c8 (status: passed )
+--- PASS: TestIntegration_RecoveryCompleted_HealthyServicePasses (0.24s)
+=== RUN   TestIntegration_RecoveryCompleted_UnhealthyServiceFails
+2026/09/10 22:27:11 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:11 INFO subscribed to subject subject=validation.completed
+2026/09/10 22:27:11 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:11 INFO subscribed to subject subject=recovery.completed
+2026/09/10 22:27:12 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:12 INFO published event subject=recovery.completed eventType=RecoveryCompleted correlationId=""
+2026/09/10 22:27:12 INFO published event subject=validation.completed eventType=ValidationCompleted correlationId=""
+2026/09/10 22:27:12 ≡ƒôñ Published ValidationCompleted on validation.completed for validation val-54e4f82c-bbd5-4341-a3e6-0b69bc68f9ee (status: failed )
+--- PASS: TestIntegration_RecoveryCompleted_UnhealthyServiceFails (0.24s)
+=== RUN   TestIntegration_TraceIDIsPropagatedUnchanged
+2026/09/10 22:27:12 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:12 INFO subscribed to subject subject=validation.completed
+2026/09/10 22:27:12 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:12 INFO subscribed to subject subject=recovery.completed
+2026/09/10 22:27:12 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:12 INFO published event subject=recovery.completed eventType=RecoveryCompleted correlationId=""
+2026/09/10 22:27:12 INFO published event subject=validation.completed eventType=ValidationCompleted correlationId=""
+2026/09/10 22:27:12 ≡ƒôñ Published ValidationCompleted on validation.completed for validation val-40fd182f-ac70-4e6c-b6f5-e54f9d6f5312 (status: passed )
+--- PASS: TestIntegration_TraceIDIsPropagatedUnchanged (0.24s)
+=== RUN   TestIntegration_CorrelationIDIsNotFabricated
+2026/09/10 22:27:12 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:12 INFO subscribed to subject subject=validation.completed
+2026/09/10 22:27:12 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:12 INFO subscribed to subject subject=recovery.completed
+2026/09/10 22:27:12 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:12 INFO published event subject=recovery.completed eventType=RecoveryCompleted correlationId=""
+2026/09/10 22:27:12 INFO published event subject=validation.completed eventType=ValidationCompleted correlationId=""
+2026/09/10 22:27:12 ≡ƒôñ Published ValidationCompleted on validation.completed for validation val-3daabe43-2bfd-4947-8720-a106c1bb9e0d (status: passed )
+--- PASS: TestIntegration_CorrelationIDIsNotFabricated (0.23s)
+=== RUN   TestIntegration_RecoveryStartedIsIgnored
+2026/09/10 22:27:12 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:12 INFO subscribed to subject subject=validation.completed
+2026/09/10 22:27:12 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:12 INFO subscribed to subject subject=recovery.completed
+2026/09/10 22:27:12 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:12 INFO published event subject=recovery.completed eventType=RecoveryStarted correlationId=""
+2026/09/10 22:27:12 Γä╣∩╕Å Recovery started, awaiting completion before validating: 
+--- PASS: TestIntegration_RecoveryStartedIsIgnored (2.22s)
+=== RUN   TestIntegration_MalformedPayloadDoesNotPublish
+2026/09/10 22:27:14 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:14 INFO subscribed to subject subject=validation.completed
+2026/09/10 22:27:14 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:14 INFO subscribed to subject subject=recovery.completed
+2026/09/10 22:27:14 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:14 INFO published event subject=recovery.completed eventType=RecoveryCompleted correlationId=""
+2026/09/10 22:27:14 Γ¥î Failed to decode RecoveryCompleted payload: json: cannot unmarshal string into Go value of type models.RecoveryPayload
+--- PASS: TestIntegration_MalformedPayloadDoesNotPublish (2.23s)
+=== RUN   TestIntegration_UnknownServiceFailsDownstream
+2026/09/10 22:27:17 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:17 INFO subscribed to subject subject=validation.completed
+2026/09/10 22:27:17 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:17 INFO subscribed to subject subject=recovery.completed
+2026/09/10 22:27:17 INFO connected to NATS url=nats://localhost:4222
+2026/09/10 22:27:17 INFO published event subject=recovery.completed eventType=RecoveryCompleted correlationId=""
+2026/09/10 22:27:17 INFO published event subject=validation.completed eventType=ValidationCompleted correlationId=""
+2026/09/10 22:27:17 ≡ƒôñ Published ValidationCompleted on validation.completed for validation val-3a18d941-ab01-45be-8e55-f9420348ff37 (status: failed )
+--- PASS: TestIntegration_UnknownServiceFailsDownstream (0.24s)
+=== RUN   TestRunValidation_PassesWhenServiceHealthy
+2026/09/10 22:27:17 ΓÜá∩╕Å NATS not connected ΓÇö skipping ValidationCompleted publish for val-7c0db116-9689-4aba-8f7a-2b5b13fec16c
+--- PASS: TestRunValidation_PassesWhenServiceHealthy (0.00s)
+=== RUN   TestRunValidation_FailsWhenServiceStillDown
+2026/09/10 22:27:17 ΓÜá∩╕Å NATS not connected ΓÇö skipping ValidationCompleted publish for val-061797ef-e70b-4736-ae05-36d3b06d99d6
+--- PASS: TestRunValidation_FailsWhenServiceStillDown (0.00s)
+=== RUN   TestRunValidation_FailsWhenServiceUnknown
+2026/09/10 22:27:17 ΓÜá∩╕Å NATS not connected ΓÇö skipping ValidationCompleted publish for val-3b2d4c5d-cf25-4a5a-8ad8-43a394b849e9
+--- PASS: TestRunValidation_FailsWhenServiceUnknown (0.00s)
+=== RUN   TestRunValidation_FailsWhenNoServiceName
+2026/09/10 22:27:17 ΓÜá∩╕Å NATS not connected ΓÇö skipping ValidationCompleted publish for val-b9cff1b9-7a23-40e2-b6df-9e6c254998bb
+--- PASS: TestRunValidation_FailsWhenNoServiceName (0.00s)
+=== RUN   TestRunValidation_PersistsResult
+2026/09/10 22:27:17 ΓÜá∩╕Å NATS not connected ΓÇö skipping ValidationCompleted publish for val-14545d2b-c623-4ab1-85ce-7b3469114ab7
+--- PASS: TestRunValidation_PersistsResult (0.00s)
+=== RUN   TestHealthURLsFromEnv_ParsesPairs
+--- PASS: TestHealthURLsFromEnv_ParsesPairs (0.00s)
+=== RUN   TestHealthURLsFromEnv_EmptyIsEmpty
+--- PASS: TestHealthURLsFromEnv_EmptyIsEmpty (0.00s)
+PASS
+ok  	medapati-cloud/internal/validator	8.262s

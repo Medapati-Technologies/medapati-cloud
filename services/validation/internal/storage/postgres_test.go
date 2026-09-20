@@ -169,13 +169,17 @@ func TestPostgres_Save_UpsertsRatherThanDuplicating(t *testing.T) {
 	prefix := runPrefix(t)
 	defer cleanup(t, db, prefix)
 
-	v := sampleValidation(prefix, "upsert", models.StatusFailed, time.Now())
+	v := sampleValidation(prefix, "upsert", models.StatusInProgress, time.Now())
+	v.IncidentID = ""
+	v.ServiceName = ""
 	if err := store.Save(v); err != nil {
 		t.Fatalf("first Save: %v", err)
 	}
 
-	// Same trace_id, different verdict -- Save uses ON CONFLICT DO UPDATE.
+	// Completion must replace the progress record and fill in later payload fields.
 	v.Status = models.StatusPassed
+	v.IncidentID = prefix + "-inc"
+	v.ServiceName = "payments"
 	v.Message = "re-validated and now passing"
 	if err := store.Save(v); err != nil {
 		t.Fatalf("second Save: %v", err)
@@ -201,6 +205,9 @@ func TestPostgres_Save_UpsertsRatherThanDuplicating(t *testing.T) {
 	}
 	if got.Message != "re-validated and now passing" {
 		t.Errorf("upsert did not update message: got %q", got.Message)
+	}
+	if got.IncidentID != v.IncidentID || got.ServiceName != v.ServiceName {
+		t.Errorf("upsert did not update completion fields: got incident=%q service=%q", got.IncidentID, got.ServiceName)
 	}
 }
 
