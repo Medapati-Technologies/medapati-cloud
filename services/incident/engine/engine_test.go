@@ -10,18 +10,16 @@ import (
 
 // TestValidStateTransition tests that OPEN -> INVESTIGATING works
 func TestValidStateTransition(t *testing.T) {
-	// Create an in-memory SQLite database for testing
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("Failed to connect to test database: %v", err)
 	}
 
-	// Auto-migrate tables
-	db.AutoMigrate(&models.Incident{}, &models.EvidenceItem{})
+	// ✅ FIXED: Removed &models.EvidenceItem{}
+	db.AutoMigrate(&models.Incident{})
 
 	eng := NewIncidentEngine(db)
 
-	// Create a test incident
 	event := models.CorrelationEvent{
 		TraceID:       "test-trace",
 		CorrelationID: "test-corr",
@@ -29,7 +27,6 @@ func TestValidStateTransition(t *testing.T) {
 	}
 	incident := eng.CreateIncident(event)
 
-	// Try valid transition: OPEN -> INVESTIGATING
 	err = eng.TransitionState(incident.IncidentID, models.StateInvestigating)
 	if err != nil {
 		t.Errorf("Expected valid transition to succeed, but got error: %v", err)
@@ -38,18 +35,16 @@ func TestValidStateTransition(t *testing.T) {
 
 // TestInvalidStateTransition tests that OPEN -> RESOLVED is blocked
 func TestInvalidStateTransition(t *testing.T) {
-	// Create an in-memory SQLite database for testing
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("Failed to connect to test database: %v", err)
 	}
 
-	// Auto-migrate tables
-	db.AutoMigrate(&models.Incident{}, &models.EvidenceItem{})
+	// ✅ FIXED: Removed &models.EvidenceItem{}
+	db.AutoMigrate(&models.Incident{})
 
 	eng := NewIncidentEngine(db)
 
-	// Create a test incident
 	event := models.CorrelationEvent{
 		TraceID:       "test-trace",
 		CorrelationID: "test-corr",
@@ -57,7 +52,6 @@ func TestInvalidStateTransition(t *testing.T) {
 	}
 	incident := eng.CreateIncident(event)
 
-	// Try invalid transition: OPEN -> RESOLVED (should fail)
 	err = eng.TransitionState(incident.IncidentID, models.StateResolved)
 	if err == nil {
 		t.Errorf("Expected error for invalid transition, but got none")

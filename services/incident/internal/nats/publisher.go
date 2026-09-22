@@ -18,7 +18,7 @@ type SharedEvent struct {
 	Source        string      `json:"source"`
 	TraceID       string      `json:"trace_id"`
 	CorrelationID string      `json:"correlation_id"`
-	DetectionID   string      `json:"detection_id,omitempty"` // Omitted as requested
+	DetectionID   string      `json:"detection_id,omitempty"`
 	Payload       interface{} `json:"payload"`
 }
 
@@ -40,6 +40,26 @@ func NewNatsPublisher(url string) (*NatsPublisher, error) {
 
 // PublishIncidentCreated publishes the incident.created event
 func (p *NatsPublisher) PublishIncidentCreated(incident models.Incident) error {
+	// ✅ Extract service name from payload.service (provided by Correlation Service)
+	serviceName := ""
+	if incident.CorrelationEvent != nil {
+		// 1. Try to get service from payload.service first
+		if payload, ok := incident.CorrelationEvent["payload"].(map[string]interface{}); ok {
+			if svc, exists := payload["service"]; exists {
+				if svcStr, ok := svc.(string); ok {
+					serviceName = svcStr
+				}
+			}
+		}
+
+		// 2. Fallback: if not in payload, try root level source
+		if serviceName == "" {
+			if src, ok := incident.CorrelationEvent["source"].(string); ok {
+				serviceName = src
+			}
+		}
+	}
+
 	event := SharedEvent{
 		EventID:       fmt.Sprintf("evt-%d", time.Now().UnixNano()),
 		EventType:     "incident.created",
@@ -47,10 +67,10 @@ func (p *NatsPublisher) PublishIncidentCreated(incident models.Incident) error {
 		Source:        "Incident Service",
 		TraceID:       incident.TraceID,
 		CorrelationID: incident.CorrelationID,
-		DetectionID:   "", // Skipped/omitted as requested
+		DetectionID:   "",
 		Payload: map[string]interface{}{
 			"incidentId": incident.IncidentID,
-			"service":    incident.CorrelationEvent.Source, // e.g., "payment-service"
+			"service":    serviceName, // ✅ Now correctly extracts from payload.service
 			"state":      string(incident.State),
 			"createdAt":  incident.CreatedAt,
 		},
@@ -61,8 +81,6 @@ func (p *NatsPublisher) PublishIncidentCreated(incident models.Incident) error {
 		return err
 	}
 
-	log.Printf("📤 Publishing incident.created for %s", incident.IncidentID)
+	log.Printf("📤 Publishing incident.created for %s (service: %s)", incident.IncidentID, serviceName)
 	return p.Conn.Publish("incident.created", jsonData)
 }
-
-// ❌ REMOVED: PublishIncidentUpdated function is no longer needed
