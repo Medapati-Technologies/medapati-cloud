@@ -5,30 +5,43 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 )
 
-var ErrRecoveryExecutorRequired = errors.New(
-	"recovery executor is required",
-)
+var ErrRecoveryExecutorRequired = errors.New("recovery executor is required")
 
-var ErrUnsupportedRecoveryAction = errors.New(
-	"unsupported recovery action",
-)
+var ErrUnsupportedRecoveryAction = errors.New("unsupported recovery action")
 
-// RecoveryExecutor executes the selected recovery action.
+// RecoveryExecutor executes one step of a recovery plan.
 type RecoveryExecutor interface {
-	Execute(plan RecoveryPlan) error
+	ExecuteStep(plan RecoveryPlan, stepNumber int, description string) error
 }
 
-type recoveryExecutor struct{}
+type recoveryExecutor struct {
+	// stepDelay simulates the time a real step takes, so the frontend
+	// polling GET /api/recovery/status can see each step progress.
+	stepDelay time.Duration
+}
 
 func NewRecoveryExecutor() RecoveryExecutor {
 	return &recoveryExecutor{}
 }
 
-// Execute validates and executes a recovery plan.
-func (e *recoveryExecutor) Execute(
+// NewRecoveryExecutorWithDelay returns an executor that waits stepDelay
+// while executing each step.
+func NewRecoveryExecutorWithDelay(stepDelay time.Duration) RecoveryExecutor {
+	return &recoveryExecutor{stepDelay: stepDelay}
+}
+
+// ExecuteStep validates the plan and executes one step.
+//
+// The real remediation mechanism (Docker / Kubernetes / SSH / HTTP) is
+// not defined by the platform docs, so this stays the execution
+// boundary: it logs the step and reports success.
+func (e *recoveryExecutor) ExecuteStep(
 	plan RecoveryPlan,
+	stepNumber int,
+	description string,
 ) error {
 
 	if e == nil {
@@ -39,110 +52,47 @@ func (e *recoveryExecutor) Execute(
 		return err
 	}
 
-	switch strings.ToLower(
-		strings.TrimSpace(plan.Action),
-	) {
+	action := strings.ToLower(strings.TrimSpace(plan.Action))
 
-	case "restart_service":
-		return e.restartService(plan)
+	switch action {
+	case "restart_service", "reset_state", "restore_dependency":
 
-	case "reset_state":
-		return e.resetState(plan)
+		if e.stepDelay > 0 {
+			time.Sleep(e.stepDelay)
+		}
 
-	case "restore_dependency":
-		return e.restoreDependency(plan)
+		slog.Info(
+			"recovery step executed",
+			"action", action,
+			"target", plan.Target,
+			"step", stepNumber,
+			"description", description,
+			"workflowId", plan.WorkflowID,
+			"incidentId", plan.IncidentID,
+		)
+
+		return nil
 
 	default:
-		return fmt.Errorf(
-			"%w: %q",
-			ErrUnsupportedRecoveryAction,
-			plan.Action,
-		)
+		return fmt.Errorf("%w: %q", ErrUnsupportedRecoveryAction, plan.Action)
 	}
 }
 
-func (e *recoveryExecutor) restartService(
-	plan RecoveryPlan,
-) error {
-
-	slog.Info(
-		"recovery action executed",
-		"action", "restart_service",
-		"target", plan.Target,
-		"workflowId", plan.WorkflowID,
-		"incidentId", plan.IncidentID,
-	)
-
-	// The project documentation does not specify whether
-	// service restart must use Docker, Kubernetes, SSH,
-	// HTTP, or another infrastructure mechanism.
-	//
-	// Keep this method as the execution boundary until the
-	// platform's canonical mechanism is provided.
-
-	return nil
-}
-
-func (e *recoveryExecutor) resetState(
-	plan RecoveryPlan,
-) error {
-
-	slog.Info(
-		"recovery action executed",
-		"action", "reset_state",
-		"target", plan.Target,
-		"workflowId", plan.WorkflowID,
-		"incidentId", plan.IncidentID,
-	)
-
-	return nil
-}
-
-func (e *recoveryExecutor) restoreDependency(
-	plan RecoveryPlan,
-) error {
-
-	slog.Info(
-		"recovery action executed",
-		"action", "restore_dependency",
-		"target", plan.Target,
-		"workflowId", plan.WorkflowID,
-		"incidentId", plan.IncidentID,
-	)
-
-	return nil
-}
-
-func validateRecoveryPlan(
-	plan RecoveryPlan,
-) error {
-
+func validateRecoveryPlan(plan RecoveryPlan) error {
 	if strings.TrimSpace(plan.WorkflowID) == "" {
-		return fmt.Errorf(
-			"%w: workflow ID is required",
-			ErrInvalidInput,
-		)
+		return fmt.Errorf("%w: workflow ID is required", ErrInvalidInput)
 	}
 
 	if strings.TrimSpace(plan.IncidentID) == "" {
-		return fmt.Errorf(
-			"%w: incident ID is required",
-			ErrInvalidInput,
-		)
+		return fmt.Errorf("%w: incident ID is required", ErrInvalidInput)
 	}
 
 	if strings.TrimSpace(plan.Action) == "" {
-		return fmt.Errorf(
-			"%w: recovery action is required",
-			ErrInvalidInput,
-		)
+		return fmt.Errorf("%w: recovery action is required", ErrInvalidInput)
 	}
 
 	if strings.TrimSpace(plan.Target) == "" {
-		return fmt.Errorf(
-			"%w: recovery target is required",
-			ErrInvalidInput,
-		)
+		return fmt.Errorf("%w: recovery target is required", ErrInvalidInput)
 	}
 
 	return nil

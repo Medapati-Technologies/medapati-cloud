@@ -4,18 +4,17 @@ import (
 	"database/sql"
 	"net/http"
 
-	sharedhttp "github.com/medapati-cloud/medapati-cloud/pkg/http"
-	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
+	"github.com/nats-io/nats.go"
 )
 
 type HealthHandler struct {
 	db *sql.DB
-	nc *sharednats.Client
+	nc *nats.Conn
 }
 
 func NewHealthHandler(
 	db *sql.DB,
-	nc *sharednats.Client,
+	nc *nats.Conn,
 ) *HealthHandler {
 	return &HealthHandler{
 		db: db,
@@ -46,10 +45,10 @@ func (h *HealthHandler) Health(
 		code = http.StatusServiceUnavailable
 	}
 
-	sharedhttp.JSON(
+	// Flat response, as documented in docs/README.md.
+	respondRaw(
 		w,
 		code,
-		status,
 		map[string]any{
 			"service":  "recovery-service",
 			"status":   status,

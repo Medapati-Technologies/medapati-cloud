@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 
-	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
+	"github.com/nats-io/nats.go"
 
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/handlers"
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/services"
@@ -13,39 +13,22 @@ import (
 func SetupRoutes(
 	service *services.RecoveryService,
 	db *sql.DB,
-	nc *sharednats.Client,
+	nc *nats.Conn,
 ) *http.ServeMux {
 
 	mux := http.NewServeMux()
 
-	healthHandler := handlers.NewHealthHandler(
-		db,
-		nc,
-	)
+	healthHandler := handlers.NewHealthHandler(db, nc)
 
-	mux.HandleFunc(
-		"GET /health",
-		healthHandler.Health,
-	)
+	mux.HandleFunc("GET /health", healthHandler.Health)
 
-	recoveryHandler := handlers.NewRecoveryHandler(
-		service,
-	)
+	recoveryHandler := handlers.NewRecoveryHandler(service)
 
-	mux.HandleFunc(
-		"POST /recoveries",
-		recoveryHandler.Start,
-	)
-
-	mux.HandleFunc(
-		"GET /recoveries",
-		recoveryHandler.List,
-	)
-
-	mux.HandleFunc(
-		"GET /recoveries/{id}",
-		recoveryHandler.Get,
-	)
+	mux.HandleFunc("POST /recoveries", recoveryHandler.Start)
+	mux.HandleFunc("GET /recoveries", recoveryHandler.List)
+	mux.HandleFunc("GET /recoveries/{id}", recoveryHandler.Get)
+	mux.HandleFunc("GET /recoveries/{id}/statements", recoveryHandler.Statements)
+	mux.HandleFunc("GET /api/recovery/status", recoveryHandler.Status)
 
 	return mux
 }

@@ -107,6 +107,58 @@ func TestDecodeWorkflowStarted_HandlesInterfacePayload(
 	}
 }
 
+func TestDecodeWorkflowStarted_ReadsStepsInOrder(
+	t *testing.T,
+) {
+	event := workflowEvent(t, map[string]any{
+		"workflowId": "wf-1",
+		"incidentId": "inc-1",
+		"action":     "restart_service",
+		"target":     "payments",
+		"steps": []any{
+			map[string]any{"step": 2, "description": "Start payment service"},
+			map[string]any{"step": 1, "description": "Stop payment service"},
+		},
+	})
+
+	payload, err := DecodeWorkflowStarted(event)
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+
+	got := payload.StepDescriptions()
+
+	if len(got) != 2 ||
+		got[0] != "Stop payment service" ||
+		got[1] != "Start payment service" {
+
+		t.Errorf("steps not ordered by step number: %v", got)
+	}
+}
+
+func TestDecodeWorkflowStarted_ReadsPlainStringSteps(
+	t *testing.T,
+) {
+	event := workflowEvent(t, map[string]any{
+		"workflowId": "wf-1",
+		"incidentId": "inc-1",
+		"action":     "restart_service",
+		"target":     "payments",
+		"steps":      []string{"Recovery completed", "Restart initiated"},
+	})
+
+	payload, err := DecodeWorkflowStarted(event)
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+
+	got := payload.StepDescriptions()
+
+	if len(got) != 2 || got[0] != "Recovery completed" {
+		t.Errorf("plain string steps not decoded: %v", got)
+	}
+}
+
 func TestDecodeWorkflowStarted_RejectsMissingWorkflowID(
 	t *testing.T,
 ) {

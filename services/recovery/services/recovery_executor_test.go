@@ -5,161 +5,41 @@ import (
 	"testing"
 )
 
-func TestExecutor_RestartService(t *testing.T) {
-
-	executor := NewRecoveryExecutor()
-
-	err := executor.Execute(
-		RecoveryPlan{
-			WorkflowID: "wf-1",
-			IncidentID: "inc-1",
-			TraceID:    "trace-1",
-			Action:     "restart_service",
-			Target:     "payments",
-		},
-	)
-
-	if err != nil {
-		t.Fatalf(
-			"restart_service failed: %v",
-			err,
+func TestExecutor_ExecutesSupportedActions(t *testing.T) {
+	for _, action := range []string{"restart_service", "reset_state", "restore_dependency"} {
+		err := NewRecoveryExecutor().ExecuteStep(
+			RecoveryPlan{WorkflowID: "wf-1", IncidentID: "inc-1", Action: action, Target: "payments"},
+			1,
+			"step",
 		)
-	}
-}
-
-func TestExecutor_ResetState(t *testing.T) {
-
-	executor := NewRecoveryExecutor()
-
-	err := executor.Execute(
-		RecoveryPlan{
-			WorkflowID: "wf-1",
-			IncidentID: "inc-1",
-			TraceID:    "trace-1",
-			Action:     "reset_state",
-			Target:     "payments",
-		},
-	)
-
-	if err != nil {
-		t.Fatalf(
-			"reset_state failed: %v",
-			err,
-		)
-	}
-}
-
-func TestExecutor_RestoreDependency(t *testing.T) {
-
-	executor := NewRecoveryExecutor()
-
-	err := executor.Execute(
-		RecoveryPlan{
-			WorkflowID: "wf-1",
-			IncidentID: "inc-1",
-			TraceID:    "trace-1",
-			Action:     "restore_dependency",
-			Target:     "database",
-		},
-	)
-
-	if err != nil {
-		t.Fatalf(
-			"restore_dependency failed: %v",
-			err,
-		)
+		if err != nil {
+			t.Errorf("%s failed: %v", action, err)
+		}
 	}
 }
 
 func TestExecutor_RejectsIncompletePlan(t *testing.T) {
-
-	executor := NewRecoveryExecutor()
-
-	err := executor.Execute(
-		RecoveryPlan{
-			IncidentID: "inc-1",
-			Action:     "restart_service",
-			Target:     "payments",
-		},
-	)
-
-	if !errors.Is(
-		err,
-		ErrInvalidInput,
-	) {
-		t.Errorf(
-			"expected ErrInvalidInput, got %v",
-			err,
-		)
+	plans := []RecoveryPlan{
+		{IncidentID: "inc-1", Action: "restart_service", Target: "payments"},
+		{WorkflowID: "wf-1", IncidentID: "inc-1", Target: "payments"},
+		{WorkflowID: "wf-1", IncidentID: "inc-1", Action: "restart_service"},
 	}
-}
 
-func TestExecutor_RejectsMissingAction(t *testing.T) {
-
-	executor := NewRecoveryExecutor()
-
-	err := executor.Execute(
-		RecoveryPlan{
-			WorkflowID: "wf-1",
-			IncidentID: "inc-1",
-			Target:     "payments",
-		},
-	)
-
-	if !errors.Is(
-		err,
-		ErrInvalidInput,
-	) {
-		t.Errorf(
-			"expected ErrInvalidInput, got %v",
-			err,
-		)
-	}
-}
-
-func TestExecutor_RejectsMissingTarget(t *testing.T) {
-
-	executor := NewRecoveryExecutor()
-
-	err := executor.Execute(
-		RecoveryPlan{
-			WorkflowID: "wf-1",
-			IncidentID: "inc-1",
-			Action:     "restart_service",
-		},
-	)
-
-	if !errors.Is(
-		err,
-		ErrInvalidInput,
-	) {
-		t.Errorf(
-			"expected ErrInvalidInput, got %v",
-			err,
-		)
+	for _, plan := range plans {
+		if err := NewRecoveryExecutor().ExecuteStep(plan, 1, "step"); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("expected ErrInvalidInput for %+v, got %v", plan, err)
+		}
 	}
 }
 
 func TestExecutor_RejectsUnsupportedAction(t *testing.T) {
-
-	executor := NewRecoveryExecutor()
-
-	err := executor.Execute(
-		RecoveryPlan{
-			WorkflowID: "wf-1",
-			IncidentID: "inc-1",
-			Action:     "delete_everything",
-			Target:     "payments",
-		},
+	err := NewRecoveryExecutor().ExecuteStep(
+		RecoveryPlan{WorkflowID: "wf-1", IncidentID: "inc-1", Action: "delete_everything", Target: "payments"},
+		1,
+		"step",
 	)
 
-	if !errors.Is(
-		err,
-		ErrUnsupportedRecoveryAction,
-	) {
-		t.Errorf(
-			"expected ErrUnsupportedRecoveryAction, got %v",
-			err,
-		)
+	if !errors.Is(err, ErrUnsupportedRecoveryAction) {
+		t.Errorf("expected ErrUnsupportedRecoveryAction, got %v", err)
 	}
 }

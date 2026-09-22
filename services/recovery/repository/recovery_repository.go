@@ -2,14 +2,11 @@ package repository
 
 import (
 	"database/sql"
-	_ "embed"
 	"fmt"
+	"time"
 
 	"github.com/medapati-cloud/medapati-cloud/services/recovery/models"
 )
-
-//go:embed schema.sql
-var schemaSQL string
 
 type RecoveryRepository struct {
 	db *sql.DB
@@ -19,14 +16,25 @@ func NewRecoveryRepository(db *sql.DB) *RecoveryRepository {
 	return &RecoveryRepository{db: db}
 }
 
-// EnsureSchema creates the Recovery Service tables and indexes.
-func (r *RecoveryRepository) EnsureSchema() error {
+// VerifySchema checks that the versioned migrations ran before startup.
+func (r *RecoveryRepository) VerifySchema() error {
 	if r == nil || r.db == nil {
 		return fmt.Errorf("recovery repository database is required")
 	}
+	var version int
+	var dirty bool
+	if err := r.db.QueryRow(`SELECT version, dirty FROM recovery_schema_migrations LIMIT 1`).Scan(&version, &dirty); err != nil {
+		return fmt.Errorf("recovery migrations have not run: %w", err)
+	}
+	if dirty || version < 1 {
+		return fmt.Errorf("recovery migration version %d is not ready (dirty=%t)", version, dirty)
+	}
 
-	if _, err := r.db.Exec(schemaSQL); err != nil {
-		return fmt.Errorf("apply recovery schema: %w", err)
+	if _, err := r.db.Exec(`SELECT recovery_id, target FROM recoveries LIMIT 0`); err != nil {
+		return fmt.Errorf("recovery schema is missing; run services/recovery/migrations: %w", err)
+	}
+	if _, err := r.db.Exec(`SELECT recovery_id, description, statement, updated_at FROM recovery_steps LIMIT 0`); err != nil {
+		return fmt.Errorf("recovery step schema is missing or outdated; run services/recovery/migrations: %w", err)
 	}
 
 	return nil
@@ -36,7 +44,6 @@ const selectColumns = `
 	recovery_id,
 	workflow_id,
 	incident_id,
-	service_name,
 	trace_id,
 	correlation_id,
 	action,
@@ -48,39 +55,34 @@ const selectColumns = `
 	error
 `
 
-// Create inserts a new recovery execution.
+// Create inserts a new recovery execution together with its pending
+// steps, in one transaction.
 //
 // The workflow + incident combination is unique so that duplicate
-// workflow events do not create duplicate recovery executions.
-func (r *RecoveryRepository) Create(recovery *models.Recovery) (bool, error) {
+// workflow events do not create duplicate recovery executions. It
+// returns false when the recovery already exists.
+func (r *RecoveryRepository) Create(recovery *models.Recovery, steps []string) (bool, error) {
 	if recovery == nil {
 		return false, fmt.Errorf("recovery is required")
 	}
 
-	result, err := r.db.Exec(`
+	tx, err := r.db.Begin()
+	if err != nil {
+		return false, fmt.Errorf("begin recovery transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(`
 		INSERT INTO recoveries (
-			recovery_id,
-			workflow_id,
-			incident_id,
-			service_name,
-			trace_id,
-			correlation_id,
-			action,
-			target,
-			status,
-			attempt,
-			started_at
+			recovery_id, workflow_id, incident_id, trace_id, correlation_id,
+			action, target, status, attempt, started_at
 		)
-		VALUES (
-			$1, $2, $3, $4, $5, $6,
-			$7, $8, $9, $10, $11
-		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (workflow_id, incident_id) DO NOTHING
 	`,
 		recovery.RecoveryID,
 		recovery.WorkflowID,
 		recovery.IncidentID,
-		recovery.ServiceName,
 		recovery.TraceID,
 		recovery.CorrelationID,
 		recovery.Action,
@@ -89,7 +91,6 @@ func (r *RecoveryRepository) Create(recovery *models.Recovery) (bool, error) {
 		recovery.Attempt,
 		recovery.StartedAt,
 	)
-
 	if err != nil {
 		return false, fmt.Errorf("insert recovery: %w", err)
 	}
@@ -99,7 +100,35 @@ func (r *RecoveryRepository) Create(recovery *models.Recovery) (bool, error) {
 		return false, fmt.Errorf("get inserted rows: %w", err)
 	}
 
-	return rows > 0, nil
+	// Duplicate workflow + incident: nothing inserted.
+	if rows == 0 {
+		return false, nil
+	}
+
+	now := time.Now().UTC()
+
+	for i, description := range steps {
+		if _, err := tx.Exec(`
+			INSERT INTO recovery_steps (
+				recovery_id, step_number, description, status, statement, updated_at
+			)
+			VALUES ($1, $2, $3, $4, '', $5)
+		`,
+			recovery.RecoveryID,
+			i+1,
+			description,
+			models.StepStatusPending,
+			now,
+		); err != nil {
+			return false, fmt.Errorf("insert recovery step %d: %w", i+1, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit recovery: %w", err)
+	}
+
+	return true, nil
 }
 
 // Complete updates the final recovery status.
@@ -182,6 +211,128 @@ func (r *RecoveryRepository) GetHistory() ([]*models.Recovery, error) {
 	return recoveries, nil
 }
 
+const selectStepColumns = `
+	recovery_id,
+	step_number,
+	description,
+	status,
+	statement,
+	executed_at,
+	updated_at
+`
+
+// UpdateStep records a step's new status and, once the step has been
+// executed, the confirmation statement generated for it.
+func (r *RecoveryRepository) UpdateStep(
+	recoveryID string,
+	stepNumber int,
+	status string,
+	statement string,
+) error {
+	if r == nil || r.db == nil {
+		return fmt.Errorf("recovery repository database is required")
+	}
+
+	now := time.Now().UTC()
+
+	var executedAt *time.Time
+	if status == models.StepStatusCompleted || status == models.StepStatusFailed {
+		executedAt = &now
+	}
+
+	result, err := r.db.Exec(`
+		UPDATE recovery_steps
+		SET status = $1, statement = $2, executed_at = $3, updated_at = $4
+		WHERE recovery_id = $5 AND step_number = $6
+	`,
+		status,
+		statement,
+		executedAt,
+		now,
+		recoveryID,
+		stepNumber,
+	)
+	if err != nil {
+		return fmt.Errorf("update recovery step %d: %w", stepNumber, err)
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("get updated step rows: %w", err)
+	}
+
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+
+	return nil
+}
+
+// GetSteps returns every step recorded for a recovery, in step order.
+func (r *RecoveryRepository) GetSteps(recoveryID string) ([]*models.RecoveryStep, error) {
+	if r == nil || r.db == nil {
+		return nil, fmt.Errorf("recovery repository database is required")
+	}
+
+	rows, err := r.db.Query(
+		`SELECT `+selectStepColumns+`
+		 FROM recovery_steps
+		 WHERE recovery_id = $1
+		 ORDER BY step_number ASC`,
+		recoveryID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query recovery steps: %w", err)
+	}
+	defer rows.Close()
+
+	steps := make([]*models.RecoveryStep, 0)
+
+	for rows.Next() {
+		step := &models.RecoveryStep{}
+
+		if err := rows.Scan(
+			&step.RecoveryID,
+			&step.StepNumber,
+			&step.Description,
+			&step.Status,
+			&step.Statement,
+			&step.ExecutedAt,
+			&step.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan recovery step: %w", err)
+		}
+
+		steps = append(steps, step)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read recovery steps: %w", err)
+	}
+
+	return steps, nil
+}
+
+// GetLatestRecoveryID returns the most recently started recovery, used
+// when the status API is called without a specific recoveryId.
+func (r *RecoveryRepository) GetLatestRecoveryID() (string, error) {
+	if r == nil || r.db == nil {
+		return "", fmt.Errorf("recovery repository database is required")
+	}
+
+	var recoveryID string
+
+	err := r.db.QueryRow(
+		`SELECT recovery_id FROM recoveries ORDER BY started_at DESC LIMIT 1`,
+	).Scan(&recoveryID)
+
+	if err != nil {
+		return "", err
+	}
+
+	return recoveryID, nil
+}
+
 type scanner interface {
 	Scan(dest ...any) error
 }
@@ -195,7 +346,6 @@ func scanRecovery(s scanner) (*models.Recovery, error) {
 		&recovery.RecoveryID,
 		&recovery.WorkflowID,
 		&recovery.IncidentID,
-		&recovery.ServiceName,
 		&recovery.TraceID,
 		&recovery.CorrelationID,
 		&recovery.Action,

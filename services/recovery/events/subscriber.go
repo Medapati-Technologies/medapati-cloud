@@ -3,27 +3,74 @@ package events
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"sort"
 	"strings"
 
+	"github.com/nats-io/nats.go"
+
 	sharedevents "github.com/medapati-cloud/medapati-cloud/pkg/events"
-	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 )
+
+// WorkflowStep is one step from the workflow database's stored step order.
+// Workflow may send steps either as plain strings
+// ("steps": ["Restart payment service", ...]) or as objects
+// ("steps": [{"step": 1, "description": "Restart payment service"}]).
+type WorkflowStep struct {
+	Step        int    `json:"step,omitempty"`
+	Description string `json:"description"`
+}
+
+func (s *WorkflowStep) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		s.Description = text
+		return nil
+	}
+
+	type plain WorkflowStep
+
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+
+	*s = WorkflowStep(p)
+
+	return nil
+}
 
 // WorkflowStartedPayload is the payload Recovery receives from Workflow.
 //
-// Required fields:
-//
-//   workflowId
-//   incidentId
-//   action
-//   target
-//
-// TraceID and CorrelationID are taken from the event envelope.
+// Required: workflowId, incidentId, action, target.
+// Steps is the ordered step list stored in the workflow database.
+// TraceID and CorrelationID come from the shared event envelope.
 type WorkflowStartedPayload struct {
-	WorkflowID string `json:"workflowId"`
-	IncidentID string `json:"incidentId"`
-	Action     string `json:"action"`
-	Target     string `json:"target"`
+	WorkflowID string         `json:"workflowId"`
+	IncidentID string         `json:"incidentId"`
+	Action     string         `json:"action"`
+	Target     string         `json:"target"`
+	Steps      []WorkflowStep `json:"steps,omitempty"`
+}
+
+// StepDescriptions returns the step descriptions in execution order.
+func (p WorkflowStartedPayload) StepDescriptions() []string {
+	steps := make([]WorkflowStep, len(p.Steps))
+	copy(steps, p.Steps)
+
+	sort.SliceStable(steps, func(i, j int) bool {
+		return steps[i].Step < steps[j].Step
+	})
+
+	descriptions := make([]string, 0, len(steps))
+
+	for _, step := range steps {
+		if d := strings.TrimSpace(step.Description); d != "" {
+			descriptions = append(descriptions, d)
+		}
+	}
+
+	return descriptions
 }
 
 // DecodeWorkflowStarted decodes the WorkflowStarted event payload.
@@ -86,10 +133,9 @@ func DecodeWorkflowStarted(
 
 // SubscribeToWorkflowEvents consumes WorkflowStarted from Workflow Service.
 //
-// The subject is obtained from the shared event registry instead of
-// hard-coding a subject name.
+// The subject is resolved from the shared event registry.
 func SubscribeToWorkflowEvents(
-	nc *sharednats.Client,
+	nc *nats.Conn,
 	onWorkflowStarted func(sharedevents.Event),
 ) error {
 
@@ -105,20 +151,31 @@ func SubscribeToWorkflowEvents(
 		)
 	}
 
-	subject, registered := sharedevents.SubjectForEventType(
-		sharedevents.EventTypeWorkflowStarted,
-	)
-
+	subject, registered := sharedevents.SubjectForEventType(sharedevents.EventTypeWorkflowStarted)
 	if !registered {
-		return fmt.Errorf(
-			"event type %q is not registered in pkg/events",
-			sharedevents.EventTypeWorkflowStarted,
-		)
+		return fmt.Errorf("WorkflowStarted event type is not registered")
 	}
 
-	return nc.Subscribe(
+	_, err := nc.Subscribe(
 		subject,
-		func(event sharedevents.Event) {
+		func(msg *nats.Msg) {
+			var event sharedevents.Event
+
+			decoded, err := sharedevents.Decode(msg.Data)
+			if err != nil {
+				slog.Error(
+					"dropping invalid event",
+					"subject", msg.Subject,
+					"error", err,
+				)
+				return
+			}
+
+			event = decoded
+			if err := sharedevents.Validate(event); err != nil {
+				slog.Error("dropping invalid workflow event", "subject", msg.Subject, "error", err)
+				return
+			}
 			if event.EventType != sharedevents.EventTypeWorkflowStarted {
 				return
 			}
@@ -126,4 +183,10 @@ func SubscribeToWorkflowEvents(
 			onWorkflowStarted(event)
 		},
 	)
+
+	if err != nil {
+		return fmt.Errorf("subscribe to %s: %w", subject, err)
+	}
+
+	return nil
 }

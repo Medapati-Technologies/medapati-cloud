@@ -21,7 +21,7 @@ func TestPublisher_PublishCompleted_RejectsNilRecovery(
 ) {
 	publisher := &Publisher{}
 
-	if err := publisher.PublishCompleted(nil); err == nil {
+	if err := publisher.PublishCompleted(nil, nil); err == nil {
 		t.Fatal("expected error for nil recovery")
 	}
 }
@@ -63,7 +63,7 @@ func TestPublisher_PublishCompleted_RequiresNATS(
 		Attempt:    1,
 	}
 
-	if err := publisher.PublishCompleted(recovery); err == nil {
+	if err := publisher.PublishCompleted(recovery, nil); err == nil {
 		t.Fatal("expected error when NATS connection is missing")
 	}
 }
