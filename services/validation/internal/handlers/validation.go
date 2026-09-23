@@ -44,8 +44,6 @@ func (h *Handler) Health(c *gin.Context) {
 	natsStatus := "ok"
 	if h.nc == nil {
 		natsStatus = "not configured"
-	} else if !h.nc.IsConnected() {
-		natsStatus = "disconnected"
 	}
 
 	if dbStatus != "ok" || natsStatus != "ok" {

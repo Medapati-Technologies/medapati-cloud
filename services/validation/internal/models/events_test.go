@@ -36,6 +36,19 @@ func TestRecoveryPayloadReadsTarget(t *testing.T) {
 	}
 }
 
+func TestRecoveryPayloadStoresStepsWithoutUsingThem(t *testing.T) {
+	var payload RecoveryPayload
+	if err := json.Unmarshal([]byte(`{"recoveryId":"rec-1","steps":[{"step":1,"status":"completed","message":"Recovery completed"},{"step":2,"status":"in_progress","details":{"attempt":1}}]}`), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Steps) != 2 {
+		t.Fatalf("expected two recovery steps, got %+v", payload.Steps)
+	}
+	if got := (*payload.Steps[0])["message"]; got != "Recovery completed" {
+		t.Fatalf("expected complete step data to be retained, got %+v", payload.Steps[0])
+	}
+}
+
 func TestRecoveryPayloadDoesNotReadServiceName(t *testing.T) {
 	var payload RecoveryPayload
 	if err := json.Unmarshal([]byte(`{"serviceName":"payments"}`), &payload); err != nil {

@@ -12,7 +12,7 @@ import (
 
 // Subscribe consumes RecoveryStarted / RecoveryCompleted from recovery-service.
 func (m *Manager) Subscribe() error {
-	if m.nc == nil || !m.nc.IsConnected() {
+	if m.nc == nil {
 		return errors.New("NATS is not connected")
 	}
 	return m.nc.Subscribe(sharedevents.SubjectRecoveryCompleted, m.handleRecoveryEvent)

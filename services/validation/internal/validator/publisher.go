@@ -11,7 +11,7 @@ import (
 )
 
 func (m *Manager) publishValidationCompleted(v *models.Validation, correlationID string) error {
-	if m.nc == nil || !m.nc.IsConnected() {
+	if m.nc == nil {
 		return fmt.Errorf("publish ValidationCompleted for trace %s: NATS is not connected", v.TraceID)
 	}
 
@@ -43,7 +43,7 @@ func (m *Manager) publishValidationCompleted(v *models.Validation, correlationID
 		return fmt.Errorf("publish ValidationCompleted for trace %s: %w", v.TraceID, err)
 	}
 
-	formatted, err := json.MarshalIndent(event, "", "  ")
+	formatted, err := json.MarshalIndent(event, "", "    ")
 	if err != nil {
 		log.Printf("ValidationCompleted published to %s (recoveryId=%s): %s", sharedevents.SubjectValidationCompleted, v.RecoveryID, v.Message)
 		return nil

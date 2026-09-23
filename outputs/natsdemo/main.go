@@ -13,7 +13,9 @@ import (
 type recoveryPayload struct {
 	RecoveryID  string `json:"recoveryId"`
 	IncidentID  string `json:"incidentId"`
-	ServiceName string `json:"serviceName"`
+	TraceID     string `json:"traceId"`
+	Target      string `json:"target"`
+	Status      string `json:"status"`
 	WorkflowID  string `json:"workflowId,omitempty"`
 	InitiatedBy string `json:"initiatedBy,omitempty"`
 }
@@ -41,9 +43,13 @@ func main() {
 	fmt.Println("LISTENING ON:", events.SubjectValidationCompleted)
 	time.Sleep(300 * time.Millisecond)
 
-	serviceName := os.Getenv("DEMO_SERVICE")
-	if serviceName == "" {
-		serviceName = "payments"
+	target := os.Getenv("DEMO_SERVICE")
+	if target == "" {
+		target = "payments"
+	}
+	status := os.Getenv("DEMO_STATUS")
+	if status == "" {
+		status = "completed"
 	}
 	traceID := "trace-" + time.Now().UTC().Format("20060102T150405")
 
@@ -55,7 +61,9 @@ func main() {
 		recoveryPayload{
 			RecoveryID:  "rec-demo-" + time.Now().UTC().Format("150405"),
 			IncidentID:  "inc-demo-1",
-			ServiceName: serviceName,
+			TraceID:     traceID,
+			Target:      target,
+			Status:      status,
 			InitiatedBy: "nats-demo",
 		},
 	)

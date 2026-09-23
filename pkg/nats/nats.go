@@ -74,10 +74,6 @@ func (c *Client) Subscribe(subject string, handler func(events.Event)) error {
 	return nil
 }
 
-func (c *Client) IsConnected() bool {
-	return c != nil && c.conn != nil && c.conn.IsConnected()
-}
-
 // Close drains and closes the connection. Use in graceful shutdown so
 // in-flight messages aren't dropped.
 func (c *Client) Close() error {

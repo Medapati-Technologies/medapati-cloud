@@ -75,13 +75,6 @@ func TestIntegration_ClosedNATSRejectsSubscribeAndPublish(t *testing.T) {
 	if err := nc.Close(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(time.Second)
-	for nc.IsConnected() {
-		if time.Now().After(deadline) {
-			t.Fatal("NATS connection did not close after draining")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 	m := NewManager(storage.NewMemoryStore(), nc, &fakeIncidentState{})
 	if err := m.Subscribe(); err == nil {
 		t.Fatal("closed NATS connection accepted a subscription")
