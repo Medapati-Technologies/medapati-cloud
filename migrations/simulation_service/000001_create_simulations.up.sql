@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS simulations (
+	simulation_id    TEXT PRIMARY KEY,
+	scenario_id      TEXT NOT NULL,
+	scenario_name    TEXT NOT NULL,
+	category         TEXT NOT NULL,
+	severity         TEXT NOT NULL,
+	state            TEXT NOT NULL,
+	params           JSONB,
+	started_at       TIMESTAMPTZ NOT NULL,
+	estimated_end_at TIMESTAMPTZ NOT NULL,
+	completed_at     TIMESTAMPTZ,
+	scheduled_for    TIMESTAMPTZ,
+	repeat_count     INT DEFAULT 0,
+	repeat_interval  INT DEFAULT 0,
+	current_run      INT DEFAULT 1,
+	is_recurring     BOOLEAN DEFAULT FALSE,
+	initiated_by     TEXT,
+	request_id       TEXT,
+	correlation_id   TEXT,
+	profile_id       TEXT,
+	plan_id          TEXT,
+	trace_id         TEXT
+);

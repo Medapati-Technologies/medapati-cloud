@@ -1,0 +1,2 @@
+ALTER TABLE workflows
+ADD COLUMN IF NOT EXISTS event_id VARCHAR(80);

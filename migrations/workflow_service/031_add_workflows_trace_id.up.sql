@@ -1,0 +1,2 @@
+ALTER TABLE workflows
+ADD COLUMN IF NOT EXISTS trace_id VARCHAR(100);

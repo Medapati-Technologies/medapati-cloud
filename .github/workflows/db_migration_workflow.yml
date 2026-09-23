@@ -1,16 +1,15 @@
 name: Database Migrations
 
-# Triggers on any change under migrations/, plus a manual dispatch for
-# ad-hoc runs (e.g. a controlled rollback). Path filtering here is the
-# first guard: CI never wakes up for unrelated code changes.
 on:
   pull_request:
     paths:
-      - 'migrations/**'
+      - 'migrations/*_service/*.sql'
+
   push:
     branches: [main]
     paths:
-      - 'migrations/**'
+      - 'migrations/*_service/*.sql'
+
   workflow_dispatch:
     inputs:
       direction:
@@ -21,117 +20,152 @@ on:
         options:
           - up
           - down
+
       steps_back:
         description: 'Versions to roll back per service (only used when direction = down)'
         required: false
         default: '1'
 
-# Only one migration run — of any kind, for any service — proceeds at a
-# time. This is a second, CI-level guard on top of the Postgres advisory
-# lock the Go runner takes itself: it stops two workflow runs from even
-# starting in parallel, rather than relying solely on them blocking each
-# other once inside the database.
 concurrency:
   group: db-migrations-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   MIGRATE_VERSION: v4.17.1
-  GO_VERSION: '1.22'
+  GO_VERSION: '1.26.4'
 
 jobs:
-  # --------------------------------------------------------------------
-  # 1. Work out exactly which SERVICE folders changed under migrations/.
-  #    This is the core guard: the pipeline only ever knows about
-  #    migrations/<service>, never the bare migrations/ root.
-  # --------------------------------------------------------------------
+
   detect-changes:
     runs-on: ubuntu-latest
+
     outputs:
       services: ${{ steps.detect.outputs.services }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Determine changed migration folders
         id: detect
+        shell: bash
         run: |
-          if [ -n "${{ github.event.inputs.service }}" ]; then
-            SERVICES="[\"${{ github.event.inputs.service }}\"]"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            SERVICES=$(find migrations \
+              -mindepth 1 \
+              -maxdepth 1 \
+              -type d \
+              -name '*_service' \
+              -printf '%f\n' \
+              | sort \
+              | jq -R -s -c 'split("\n") | map(select(length > 0))')
           else
             BASE_SHA="${{ github.event.pull_request.base.sha || github.event.before }}"
-            CHANGED=$(git diff --name-only "$BASE_SHA" "${{ github.sha }}" -- migrations/ \
-              | awk -F'/' '{print $2}' | sort -u)
-            SERVICES=$(printf '%s\n' "$CHANGED" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+
+            CHANGED=$(git diff --name-only \
+              "$BASE_SHA" \
+              "${{ github.sha }}" \
+              -- 'migrations/*_service/*.sql' \
+              | awk -F'/' '{print $2}' \
+              | sort -u)
+
+            SERVICES=$(printf '%s\n' "$CHANGED" \
+              | jq -R -s -c 'split("\n") | map(select(length > 0))')
           fi
+
           echo "services=$SERVICES" >> "$GITHUB_OUTPUT"
           echo "Detected service folders: $SERVICES"
 
-  # --------------------------------------------------------------------
-  # 2. Lint each changed service folder BEFORE touching a real database:
-  #    every .up.sql has a matching .down.sql, and version numbers are
-  #    sequential with no gaps/duplicates.
-  # --------------------------------------------------------------------
+
   validate:
     needs: detect-changes
+
     if: needs.detect-changes.outputs.services != '[]'
+
     runs-on: ubuntu-latest
+
     strategy:
       matrix:
         service: ${{ fromJson(needs.detect-changes.outputs.services) }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Validate ${{ matrix.service }} migration pairs and sequence
+        shell: bash
         run: |
           DIR="migrations/${{ matrix.service }}"
-          test -d "$DIR" || { echo "::error::$DIR does not exist"; exit 1; }
+
+          test -d "$DIR" || {
+            echo "::error::$DIR does not exist"
+            exit 1
+          }
+
           cd "$DIR"
+
+          echo "Validating migration files in $DIR"
 
           for up in *.up.sql; do
             [ -e "$up" ] || continue
+
             down="${up/.up.sql/.down.sql}"
-            [ -f "$down" ] || { echo "::error::Missing $down for $up"; exit 1; }
+
+            if [ ! -f "$down" ]; then
+              echo "::error::Missing $down for $up"
+              exit 1
+            fi
           done
 
-          DUPES=$(ls *.up.sql 2>/dev/null | sed -E 's/^([0-9]+)_.*/\1/' | sort -n | uniq -d)
+          DUPES=$(
+            ls *.up.sql 2>/dev/null \
+            | sed -E 's/^([0-9]+)_.*/\1/' \
+            | sort -n \
+            | uniq -d
+          )
+
           if [ -n "$DUPES" ]; then
             echo "::error::Duplicate version numbers in $DIR: $DUPES"
             exit 1
           fi
+
           echo "OK: $DIR"
 
-  # --------------------------------------------------------------------
-  # 3. Apply migrations, IN ORDER, via the Go runner (runner.go +
-  #    migration.yml). All services share one DATABASE_URL — isolated by
-  #    table and by their own migrations-tracking table, not by
-  #    connection. This is deliberately a single non-matrix job: order
-  #    across services is only guaranteed by one process looping
-  #    sequentially, never by parallel matrix jobs racing each other.
-  #    The runner also takes a Postgres advisory lock for the whole run,
-  #    so even a second workflow run can't interleave.
-  # --------------------------------------------------------------------
+
   migrate:
-    needs: [detect-changes, validate]
+    needs:
+      - detect-changes
+      - validate
+
     if: needs.detect-changes.outputs.services != '[]'
+
     runs-on: ubuntu-latest
+
     environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+
     env:
       MIGRATION_DIRECTION: ${{ github.event.inputs.direction || 'up' }}
       MIGRATION_STEPS: ${{ github.event.inputs.steps_back || '1' }}
-      # All services share one database — isolated by table, and by
-      # their own schema_migrations_<name> tracking table (see runner.go).
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-go@v5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
 
+      - name: Verify Go version
+        run: go version
+
       - name: Build migration runner
-        run: go build -o bin/migrate-runner ./cmd/migrate-runner
+        run: |
+          mkdir -p bin
+          go build -o bin/migrate-runner ./cmd/migrate-runner
 
       - name: Run ordered migrations (${{ env.MIGRATION_DIRECTION }})
         run: ./bin/migrate-runner
@@ -151,16 +185,20 @@ jobs:
           commit_message: "chore(migrations): record run ${{ github.run_id }} in changelog"
           file_pattern: 'migrations/history/**'
 
-  # --------------------------------------------------------------------
-  # 4. One human-readable summary so a reviewer can immediately see
-  #    which services were touched and in what order this run.
-  # --------------------------------------------------------------------
+
   summary:
-    needs: [detect-changes, migrate]
+    needs:
+      - detect-changes
+      - migrate
+
     if: always() && needs.detect-changes.outputs.services != '[]'
+
     runs-on: ubuntu-latest
+
     steps:
-      - name: Report
+      - name: Report migration result
         run: |
-          echo "Service folders changed this run: ${{ needs.detect-changes.outputs.services }}"
-          echo "Full execution order is defined by migrations/workflow/migration.yml — see the migration-changelog-${{ github.run_id }} artifact for the exact per-step, per-version JSON record."
+          echo "Service folders detected: ${{ needs.detect-changes.outputs.services }}"
+          echo "Migration direction: ${{ github.event.inputs.direction || 'up' }}"
+          echo "Migration steps: ${{ github.event.inputs.steps_back || '1' }}"
+          echo "Full execution order is defined by migrations/workflow/migration.yml"

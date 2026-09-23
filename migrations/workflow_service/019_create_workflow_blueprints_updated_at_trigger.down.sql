@@ -1,0 +1,2 @@
+DROP TRIGGER IF EXISTS trg_workflow_blueprints_updated_at
+ON workflow_blueprints;

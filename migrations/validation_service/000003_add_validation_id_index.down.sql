@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS idx_validations_recovery_id_validated_at;

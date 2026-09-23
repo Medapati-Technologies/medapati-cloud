@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS idx_resolution_report_steps_report_id;

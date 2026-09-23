@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -161,6 +162,33 @@ func runStep(db *sql.DB, step Step, direction, stepsBackRaw, runID, triggeredBy,
 		TriggeredBy:     triggeredBy,
 		Commit:          commit,
 	}
+	// Skip services that do not have any migration files.
+	hasMigrations := false
+
+	err := filepath.WalkDir(step.Path, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		if !d.IsDir() && filepath.Ext(d.Name()) == ".sql" {
+			hasMigrations = true
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return fail(entry, err)
+	}
+
+	if !hasMigrations {
+		entry.Status = "no_change"
+		entry.CompletedAt = stamp()
+
+		fmt.Printf("Skipping %s: no migration files found in %s\n", step.Name, step.Path)
+
+		return entry, nil
+	}
 
 	driver, err := postgres.WithInstance(db, &postgres.Config{MigrationsTable: migrationsTable})
 	if err != nil {
@@ -171,7 +199,6 @@ func runStep(db *sql.DB, step Step, direction, stepsBackRaw, runID, triggeredBy,
 	if err != nil {
 		return fail(entry, err)
 	}
-	defer m.Close()
 
 	if before, dirty, verErr := m.Version(); verErr == nil {
 		entry.VersionBefore = &before

@@ -1,7 +1,15 @@
 package main
 
-import "github.com/medapati-cloud/medapati-cloud/pkg/database/migration"
+import (
+	"fmt"
+	"os"
+
+	"github.com/medapati-cloud/medapati-cloud/pkg/database/migration"
+)
 
 func main() {
-	migration.Run()
+	if err := migration.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "Migration failed: %v\n", err)
+		os.Exit(1)
+	}
 }
