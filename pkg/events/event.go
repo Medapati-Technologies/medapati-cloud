@@ -64,6 +64,23 @@ func New(eventType, source, traceID, correlationID string, payload any) (Event, 
 	}, nil
 }
 
+// NewEvent is kept for older callers that still build events with a
+// generated TraceID and an optional correlation value.
+func NewEvent(eventType, source, correlationID string, payload any) (Event, error) {
+	return New(eventType, source, NewTraceID(), correlationID, payload)
+}
+
+func (e Event) Validate() error {
+	return Validate(e)
+}
+
+func (e Event) Marshal() ([]byte, error) {
+	if err := Validate(e); err != nil {
+		return nil, err
+	}
+	return json.Marshal(e)
+}
+
 // NewTraceID generates a fresh TraceID. Only simulation-service should
 // call this — every other service should be threading through the
 // TraceID from the event it's reacting to, not minting a new one.

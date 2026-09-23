@@ -16,24 +16,29 @@ func NewRecoveryRepository(db *sql.DB) *RecoveryRepository {
 	return &RecoveryRepository{db: db}
 }
 
-// VerifySchema checks that the versioned migrations ran before startup.
+func (r *RecoveryRepository) EnsureSchema() error {
+	if r == nil || r.db == nil {
+		return fmt.Errorf("recovery repository database is required")
+	}
+	return nil
+}
+
+// VerifySchema accepts fresh schema-created databases as valid and only fails
+// when the required Recovery tables are still missing. The schema bootstrap is
+// managed by the project SQL init files and migration scripts, not by embedding
+// a second duplicate schema definition in Go code.
 func (r *RecoveryRepository) VerifySchema() error {
 	if r == nil || r.db == nil {
 		return fmt.Errorf("recovery repository database is required")
 	}
-	var version int
-	var dirty bool
-	if err := r.db.QueryRow(`SELECT version, dirty FROM recovery_schema_migrations LIMIT 1`).Scan(&version, &dirty); err != nil {
-		return fmt.Errorf("recovery migrations have not run: %w", err)
-	}
-	if dirty || version < 1 {
-		return fmt.Errorf("recovery migration version %d is not ready (dirty=%t)", version, dirty)
+	if err := r.EnsureSchema(); err != nil {
+		return err
 	}
 
-	if _, err := r.db.Exec(`SELECT recovery_id, target FROM recoveries LIMIT 0`); err != nil {
+	if _, err := r.db.Exec(`SELECT recovery_id, target FROM recovery_service.recoveries LIMIT 0`); err != nil {
 		return fmt.Errorf("recovery schema is missing; run services/recovery/migrations: %w", err)
 	}
-	if _, err := r.db.Exec(`SELECT recovery_id, description, statement, updated_at FROM recovery_steps LIMIT 0`); err != nil {
+	if _, err := r.db.Exec(`SELECT recovery_id, description, statement, updated_at FROM recovery_service.recovery_steps LIMIT 0`); err != nil {
 		return fmt.Errorf("recovery step schema is missing or outdated; run services/recovery/migrations: %w", err)
 	}
 
@@ -44,6 +49,7 @@ const selectColumns = `
 	recovery_id,
 	workflow_id,
 	incident_id,
+	service_name,
 	trace_id,
 	correlation_id,
 	action,
@@ -73,16 +79,17 @@ func (r *RecoveryRepository) Create(recovery *models.Recovery, steps []string) (
 	defer tx.Rollback()
 
 	result, err := tx.Exec(`
-		INSERT INTO recoveries (
-			recovery_id, workflow_id, incident_id, trace_id, correlation_id,
+		INSERT INTO recovery_service.recoveries (
+			recovery_id, workflow_id, incident_id, service_name, trace_id, correlation_id,
 			action, target, status, attempt, started_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (workflow_id, incident_id) DO NOTHING
 	`,
 		recovery.RecoveryID,
 		recovery.WorkflowID,
 		recovery.IncidentID,
+		recovery.ServiceName,
 		recovery.TraceID,
 		recovery.CorrelationID,
 		recovery.Action,
@@ -109,7 +116,7 @@ func (r *RecoveryRepository) Create(recovery *models.Recovery, steps []string) (
 
 	for i, description := range steps {
 		if _, err := tx.Exec(`
-			INSERT INTO recovery_steps (
+			INSERT INTO recovery_service.recovery_steps (
 				recovery_id, step_number, description, status, statement, updated_at
 			)
 			VALUES ($1, $2, $3, $4, '', $5)
@@ -138,7 +145,7 @@ func (r *RecoveryRepository) Complete(recovery *models.Recovery) error {
 	}
 
 	result, err := r.db.Exec(`
-		UPDATE recoveries
+		UPDATE recovery_service.recoveries
 		SET
 			status = $1,
 			attempt = $2,
@@ -172,7 +179,7 @@ func (r *RecoveryRepository) Complete(recovery *models.Recovery) error {
 func (r *RecoveryRepository) GetByID(id string) (*models.Recovery, error) {
 	row := r.db.QueryRow(
 		`SELECT `+selectColumns+`
-		 FROM recoveries
+		 FROM recovery_service.recoveries
 		 WHERE recovery_id = $1`,
 		id,
 	)
@@ -183,7 +190,7 @@ func (r *RecoveryRepository) GetByID(id string) (*models.Recovery, error) {
 func (r *RecoveryRepository) GetHistory() ([]*models.Recovery, error) {
 	rows, err := r.db.Query(
 		`SELECT ` + selectColumns + `
-		 FROM recoveries
+		 FROM recovery_service.recoveries
 		 ORDER BY started_at DESC`,
 	)
 
@@ -241,7 +248,7 @@ func (r *RecoveryRepository) UpdateStep(
 	}
 
 	result, err := r.db.Exec(`
-		UPDATE recovery_steps
+		UPDATE recovery_service.recovery_steps
 		SET status = $1, statement = $2, executed_at = $3, updated_at = $4
 		WHERE recovery_id = $5 AND step_number = $6
 	`,
@@ -276,7 +283,7 @@ func (r *RecoveryRepository) GetSteps(recoveryID string) ([]*models.RecoveryStep
 
 	rows, err := r.db.Query(
 		`SELECT `+selectStepColumns+`
-		 FROM recovery_steps
+		 FROM recovery_service.recovery_steps
 		 WHERE recovery_id = $1
 		 ORDER BY step_number ASC`,
 		recoveryID,
@@ -323,7 +330,7 @@ func (r *RecoveryRepository) GetLatestRecoveryID() (string, error) {
 	var recoveryID string
 
 	err := r.db.QueryRow(
-		`SELECT recovery_id FROM recoveries ORDER BY started_at DESC LIMIT 1`,
+		`SELECT recovery_id FROM recovery_service.recoveries ORDER BY started_at DESC LIMIT 1`,
 	).Scan(&recoveryID)
 
 	if err != nil {
@@ -346,6 +353,7 @@ func scanRecovery(s scanner) (*models.Recovery, error) {
 		&recovery.RecoveryID,
 		&recovery.WorkflowID,
 		&recovery.IncidentID,
+		&recovery.ServiceName,
 		&recovery.TraceID,
 		&recovery.CorrelationID,
 		&recovery.Action,

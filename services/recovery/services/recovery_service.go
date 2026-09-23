@@ -289,6 +289,7 @@ func (s *RecoveryService) startRecovery(
 		RecoveryID:    generateRecoveryID(),
 		WorkflowID:    plan.WorkflowID,
 		IncidentID:    plan.IncidentID,
+		ServiceName:   "recovery-service",
 		TraceID:       plan.TraceID,
 		CorrelationID: plan.CorrelationID,
 		Action:        plan.Action,

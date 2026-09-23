@@ -20,6 +20,7 @@ type Recovery struct {
 	RecoveryID    string `json:"recoveryId"`
 	WorkflowID    string `json:"workflowId"`
 	IncidentID    string `json:"incidentId"`
+	ServiceName   string `json:"serviceName"`
 	TraceID       string `json:"traceId"`
 	CorrelationID string `json:"correlationId,omitempty"`
 
@@ -32,6 +33,20 @@ type Recovery struct {
 	StartedAt   time.Time  `json:"startedAt"`
 	CompletedAt *time.Time `json:"completedAt,omitempty"`
 	Error       string     `json:"error,omitempty"`
+}
+
+// RecoveryStepResult stores the execution record for each ordered step.
+type RecoveryStepResult struct {
+	ID          int       `json:"id,omitempty"`
+	RecoveryID  string    `json:"recoveryId"`
+	WorkflowID  string    `json:"workflowId"`
+	IncidentID  string    `json:"incidentId"`
+	StepOrder   int       `json:"stepOrder"`
+	Description string    `json:"description"`
+	Status      string    `json:"status"`
+	Statement   string    `json:"statement"`
+	ExecutedAt  time.Time `json:"executedAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 // RecoveryStep is one step of the workflow's stored step order.

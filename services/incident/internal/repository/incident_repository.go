@@ -3,7 +3,8 @@ package repository
 import (
 	"database/sql"
 	"time"
-	"medapati-cloud/services/incident/internal/models"
+
+	"github.com/medapati-cloud/medapati-cloud/services/incident/internal/models"
 )
 
 type IncidentRepository struct {
