@@ -1,0 +1,1 @@
+ALTER TABLE recoveries ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP;

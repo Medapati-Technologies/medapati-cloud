@@ -1,0 +1,1 @@
+ALTER TABLE recovery_steps ADD COLUMN IF NOT EXISTS statement TEXT NOT NULL DEFAULT '';
