@@ -30,6 +30,7 @@ func newTestRouter() *gin.Engine {
 	r.GET("/catalog", h.GetCatalog)
 	r.GET("/catalog/:id", h.GetCatalogEntry)
 	r.POST("/simulate/start/:scenarioId", h.StartSimulation)
+	r.POST("/failures/:id/trigger", h.TriggerFailure)
 	r.GET("/simulate", h.ListSimulations)
 	r.GET("/simulation/:id", h.GetSimulation)
 	r.POST("/simulation/:id/cancel", h.CancelSimulation)
@@ -244,5 +245,65 @@ func TestGenerateScenario_UnknownProfile(t *testing.T) {
 	w := doJSON(t, r, http.MethodPost, "/scenarios/generate/prof-does-not-exist", nil)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for unknown profile, got %d", w.Code)
+	}
+}
+
+func TestTriggerFailure_ValidFailure(t *testing.T) {
+	r := newTestRouter()
+
+	w := doJSON(
+		t,
+		r,
+		http.MethodPost,
+		"/failures/dns-failure/trigger",
+		nil,
+	)
+
+	if w.Code != http.StatusAccepted {
+		t.Fatalf(
+			"expected 202, got %d: %s",
+			w.Code,
+			w.Body.String(),
+		)
+	}
+
+	var body map[string]interface{}
+
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("failed to unmarshal response: %v", err)
+	}
+
+	if body["scenarioId"] != "dns-failure" {
+		t.Errorf(
+			"expected scenarioId dns-failure, got %v",
+			body["scenarioId"],
+		)
+	}
+
+	if body["scenarioName"] != "DNS Resolution Failure" {
+		t.Errorf(
+			"expected scenarioName DNS Resolution Failure, got %v",
+			body["scenarioName"],
+		)
+	}
+}
+
+func TestTriggerFailure_InvalidFailure(t *testing.T) {
+	r := newTestRouter()
+
+	w := doJSON(
+		t,
+		r,
+		http.MethodPost,
+		"/failures/not-a-real-failure/trigger",
+		nil,
+	)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf(
+			"expected 404, got %d: %s",
+			w.Code,
+			w.Body.String(),
+		)
 	}
 }

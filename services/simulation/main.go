@@ -62,6 +62,7 @@ func main() {
 
 	// Failure Execution Engine (ad-hoc, catalog-driven)
 	router.POST("/simulate/start/:scenarioId", handler.StartSimulation)
+	router.POST("/failures/:id/trigger", handler.TriggerFailure)
 	router.GET("/simulate", handler.ListSimulations)
 	router.GET("/simulation/:id", handler.GetSimulation)
 	router.POST("/simulation/:id/cancel", handler.CancelSimulation)

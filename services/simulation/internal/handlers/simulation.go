@@ -69,6 +69,46 @@ func (h *Handler) StartSimulation(c *gin.Context) {
 	c.JSON(http.StatusAccepted, simulation)
 }
 
+func (h *Handler) TriggerFailure(c *gin.Context) {
+
+	scenarioID := c.Param("id")
+	requestID := requestIDFromContext(c)
+	traceID := traceIDFromContext(c)
+
+	// Validate that the requested failure exists in the catalog.
+	if _, exists := catalog.GetScenarioByID(scenarioID); !exists {
+		c.JSON(http.StatusNotFound, gin.H{
+			"error": "failure not found in catalog",
+		})
+		return
+	}
+
+	// Frontend trigger is intentionally one-shot:
+	// no parameters, no scheduling, no repetition.
+	simulation, err := h.manager.StartSimulation(
+		scenarioID,
+		simulator.StartOptions{},
+		"frontend",
+		requestID,
+		traceID,
+	)
+
+	if err != nil {
+		writeStartSimulationError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusAccepted, gin.H{
+		"message":      "failure triggered successfully",
+		"simulationId": simulation.SimulationID,
+		"scenarioId":   simulation.ScenarioID,
+		"scenarioName": simulation.ScenarioName,
+		"category":     simulation.Category,
+		"severity":     simulation.Severity,
+		"state":        simulation.State,
+	})
+}
+
 func (h *Handler) ListSimulations(c *gin.Context) {
 	simulations := h.manager.ListSimulations()
 	c.JSON(http.StatusOK, simulations)
