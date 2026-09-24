@@ -47,26 +47,26 @@ services:
       - medapati-network
 
   detection:
-    build:
-      context: .
-      dockerfile: services/detection/Dockerfile
+      build:
+        context: .
+        dockerfile: services/detection/Dockerfile
 
-    ports:
-      - "8003:8003"
+      ports:
+        - "8003:8003"
 
-    environment:
-      - PORT=8003
-      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
-      - NATS_URL=nats://nats:4222
+      environment:
+        - PORT=8003
+        - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+        - NATS_URL=nats://nats:4222
 
-    depends_on:
-      postgres:
-        condition: service_healthy
-      nats:
-        condition: service_started
+      depends_on:
+        postgres:
+          condition: service_healthy
+        nats:
+          condition: service_started
 
-    networks:
-      - medapati-network
+      networks:
+        - medapati-network
   replay:
     build:
       context: .
@@ -79,6 +79,24 @@ services:
       - NATS_URL=nats://nats:4222
       - REPLAY_SUBJECT=events.replay
       - SERVICE_NAME=replay-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    networks:
+      - medapati-network
+
+  incident-service:
+    build:
+      context: .
+      dockerfile: services/incident/Dockerfile
+    ports:    
+      "8005:8005" 
+    environment:
+      - PORT=8005
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
     depends_on:
       postgres:
         condition: service_healthy
