@@ -22,7 +22,7 @@ golang-migrate version table. From the repository root, with the CLI
 installed:
 
 ```sh
-migrate -path services/validation/migrations -database 'postgres://USER:PASSWORD@localhost:5432/medapati_cloud?sslmode=disable&x-migrations-table=validation_schema_migrations' up
+migrate -path migrate/validation_service -database 'postgres://USER:PASSWORD@localhost:5432/medapati_cloud?sslmode=disable&x-migrations-table=validation_schema_migrations' up
 ```
 
 The original integration checkout's root Compose file defines a

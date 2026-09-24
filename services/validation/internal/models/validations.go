@@ -4,12 +4,10 @@ import "time"
 
 type ValidationStatus string
 
-// A RecoveryStarted event creates an in-progress record until completion.
 const (
 	// StatusPassed keeps the internal check terminology; the API/event value is "success".
-	StatusPassed     ValidationStatus = "success"
-	StatusFailed     ValidationStatus = "failed"
-	StatusInProgress ValidationStatus = "in_progress"
+	StatusPassed ValidationStatus = "success"
+	StatusFailed ValidationStatus = "failed"
 )
 
 // CheckResult captures the outcome of a single validation check.

@@ -109,19 +109,12 @@ func TestCreateValidation_PassesCompletedRecovery(t *testing.T) {
 	}
 }
 
-func TestGetValidationStatus_InProgressAndUnknown(t *testing.T) {
+func TestGetValidationStatus_Unknown(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	manager := validator.NewManager(storage.NewMemoryStore(), nil, acceptedIncidentState{})
-	if err := manager.MarkInProgress(models.RecoveryPayload{RecoveryID: "rec-progress", Target: "payments"}, "trace-progress"); err != nil {
-		t.Fatal(err)
-	}
 	r := gin.New()
 	r.GET("/validations/by-recovery/:recoveryId/status", NewHandler(manager, nil, nil).GetValidationStatus)
 
-	progress := do(r, http.MethodGet, "/validations/by-recovery/rec-progress/status", "")
-	if progress.Code != http.StatusOK || strings.TrimSpace(progress.Body.String()) != `{"status":"in_progress"}` {
-		t.Errorf("unexpected in-progress response: %d %s", progress.Code, progress.Body.String())
-	}
 	unknown := do(r, http.MethodGet, "/validations/by-recovery/unknown/status", "")
 	if unknown.Code != http.StatusNotFound {
 		t.Errorf("unknown recovery should return 404, got %d %s", unknown.Code, unknown.Body.String())
@@ -188,6 +181,16 @@ func TestCreateValidation_RejectsMalformedJSON(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected 400 on bad JSON, got %d", w.Code)
+	}
+}
+
+func TestTriggerValidation_RejectsMalformedJSON(t *testing.T) {
+	r := newRouter(t)
+
+	w := do(r, http.MethodPost, "/validate/rec-9", `{"traceId":`)
+
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid JSON body") {
+		t.Errorf("expected malformed JSON error, got %d: %s", w.Code, w.Body.String())
 	}
 }
 

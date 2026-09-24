@@ -7,9 +7,8 @@ as an error (HTTP 500 for manual requests) after the verdict is stored; check
 the service logs for event-driven requests. Core NATS has no durable delivery
 or replay here, so a stored verdict does not prove downstream receipt.
 It propagates the event's trace and correlation IDs. The default port is 8009.
-On `RecoveryStarted`, it records `status: "in_progress"` until a
-completion arrives. A missing recovery ID returns 404 rather than implying
-that validation is in progress.
+`RecoveryStarted` is ignored: it creates no validation row, runs no checks,
+and publishes no `ValidationCompleted` event.
 
 ## Incident state integration
 
@@ -18,19 +17,16 @@ Charlie team's contract requires Validation to request
 `{"newState":"RESOLVED"}` before publishing `ValidationCompleted`.
 Under the agreed workflow policy, Validation makes that request only when all
 four Recovery-report checks pass. A failed validation does not request
-`RESOLVED`; it still publishes its failed verdict. If Incident rejects the
-transition or cannot be reached, Validation returns/logs the error and does
-not publish `ValidationCompleted`. The validation record is already stored,
-so its `status` can be `success` even while the Incident transition is
-pending or rejected. This delivery gap needs a durable retry design.
+`RESOLVED`; it still publishes its failed verdict. When an Incident URL is
+configured, a rejected or unreachable transition prevents publication. When
+no Incident URL is configured, Validation has no transition contract to call
+and publishes the validation result directly.
 
 Set `INCIDENT_SERVICE_URL` to the Incident Service base URL, for example
 `http://localhost:8005` for local processes or
 `http://incident-service:8005` when that service exists on the same Docker
-network. An empty URL causes successful validations to return an Incident
-configuration error before they publish. The Incident service currently in
-this repository exposes only `/health`; its state-transition route must be
-provided by the Incident team before real cross-service success can work.
+network. The Incident service currently in this repository exposes only
+`/health`; configure the URL only when its state-transition route is available.
 Resolving the incident here is a workflow policy; the four checks do not
 measure client-service health.
 
@@ -61,7 +57,7 @@ contract that has not been defined.
 - The full result includes `serviceName`, `status`, `checks`, and
   `message` (for example, `payments passed validation - 4 of 4 checks passed`).
 - `GET /validations/by-recovery/:recoveryId/status`: frontend response containing
-  only `status` (`in_progress`, `success`, or `failed`).
+  only `status` (`success` or `failed`).
 - `POST /validations`: manually evaluate a recovery report.
 - `POST /validate/:recoveryId`: manually evaluate a recovery report with
   the recovery ID in the path.
@@ -101,7 +97,7 @@ use the full result endpoint when the UI needs checks and the message.
 
 Set `DB_URL` and `NATS_URL` before running
 `go run ./services/validation` from the repository root. Run the
-[Validation migrations](migrations/README.md) first. Check whether your root
+[Validation migrations](../../migrate/validation_service/README.md) first. Check whether your root
 Compose file defines `validation-migrate`: the original integration checkout
 does, while the clean Validation-only branch does not. With that job,
 `docker compose up -d validation` runs migrations first; without it, apply

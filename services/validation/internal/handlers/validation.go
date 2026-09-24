@@ -3,6 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -136,7 +137,10 @@ func (h *Handler) TriggerValidation(c *gin.Context) {
 	recoveryID := c.Param("recoveryId")
 
 	var body triggerValidationRequest
-	_ = c.ShouldBindJSON(&body) // optional body — empty is fine, defaults apply
+	if err := c.ShouldBindJSON(&body); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body: " + err.Error()})
+		return
+	}
 
 	if body.TraceID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "traceId is required"})

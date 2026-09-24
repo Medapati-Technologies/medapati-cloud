@@ -121,7 +121,7 @@ func listen(t *testing.T, c *sharednats.Client, traceID string) <-chan sharedeve
 	return got
 }
 
-func publishRecoveryCompleted(t *testing.T, c *sharednats.Client, traceID string, p models.RecoveryPayload) {
+func publishRecoveryCompleted(t *testing.T, c *sharednats.Client, traceID, correlationID string, p models.RecoveryPayload) {
 	t.Helper()
 	p.TraceID = traceID
 	if p.Status == "" {
@@ -131,7 +131,7 @@ func publishRecoveryCompleted(t *testing.T, c *sharednats.Client, traceID string
 		sharedevents.EventTypeRecoveryCompleted,
 		"recovery-service",
 		traceID,
-		"",
+		correlationID,
 		p,
 	)
 	if err != nil {
@@ -181,6 +181,7 @@ func startManager(t *testing.T, traceID string) (*Manager, <-chan sharedevents.E
 // A completed recovery report produces a passed validation, published downstream.
 func TestIntegration_RecoveryCompleted_ReportedSuccessPasses(t *testing.T) {
 	const trace = "trace-integration-pass"
+	const correlation = "corr-integration-pass"
 	_, watcher := startManager(t, trace)
 
 	input := models.RecoveryPayload{
@@ -191,7 +192,7 @@ func TestIntegration_RecoveryCompleted_ReportedSuccessPasses(t *testing.T) {
 		Status:      "completed",
 		InitiatedBy: "integration-test",
 	}
-	publishRecoveryCompleted(t, connect(t), trace, input)
+	publishRecoveryCompleted(t, connect(t), trace, correlation, input)
 
 	evt := awaitEvent(t, watcher)
 	p := decodePayload(t, evt)
@@ -201,6 +202,9 @@ func TestIntegration_RecoveryCompleted_ReportedSuccessPasses(t *testing.T) {
 	}
 	if evt.Source != models.ValidationSource {
 		t.Errorf("wrong source: %s", evt.Source)
+	}
+	if evt.TraceID != trace || evt.CorrelationID != correlation {
+		t.Errorf("trace/correlation IDs changed: trace=%q correlation=%q", evt.TraceID, evt.CorrelationID)
 	}
 	if p.ValidationStatus != string(models.StatusPassed) {
 		t.Errorf("expected success, got %s (%s)", p.ValidationStatus, p.Message)
@@ -213,6 +217,18 @@ func TestIntegration_RecoveryCompleted_ReportedSuccessPasses(t *testing.T) {
 	}
 	if p.Message != "payments passed validation - 4 of 4 checks passed" || len(p.Checks) != 4 {
 		t.Errorf("event is missing the complete validation result: %+v", p)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(evt.Payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if len(fields) != 6 {
+		t.Errorf("ValidationCompleted payload has unexpected fields: %s", evt.Payload)
+	}
+	for _, name := range []string{"recoveryId", "incidentId", "serviceName", "validationStatus", "checks", "message"} {
+		if _, ok := fields[name]; !ok {
+			t.Errorf("ValidationCompleted payload is missing %s: %s", name, evt.Payload)
+		}
 	}
 }
 
@@ -229,7 +245,7 @@ func TestIntegration_RecoveryCompleted_ReportedFailureFails(t *testing.T) {
 		Status:     "failed",
 		Error:      "executor unavailable",
 	}
-	publishRecoveryCompleted(t, connect(t), trace, input)
+	publishRecoveryCompleted(t, connect(t), trace, "", input)
 
 	p := decodePayload(t, awaitEvent(t, watcher))
 
@@ -245,7 +261,7 @@ func TestIntegration_RecoveryCompleted_ReportedFailureFails(t *testing.T) {
 func TestIntegration_TraceIDIsPropagatedUnchanged(t *testing.T) {
 	const trace = "trace-must-survive-unchanged"
 	_, watcher := startManager(t, trace)
-	publishRecoveryCompleted(t, connect(t), trace, models.RecoveryPayload{
+	publishRecoveryCompleted(t, connect(t), trace, "", models.RecoveryPayload{
 		RecoveryID: "rec-int-3",
 		Target:     "payments",
 	})
@@ -260,7 +276,7 @@ func TestIntegration_TraceIDIsPropagatedUnchanged(t *testing.T) {
 func TestIntegration_CorrelationIDIsNotFabricated(t *testing.T) {
 	_, watcher := startManager(t, "trace-corr-check")
 
-	publishRecoveryCompleted(t, connect(t), "trace-corr-check", models.RecoveryPayload{
+	publishRecoveryCompleted(t, connect(t), "trace-corr-check", "", models.RecoveryPayload{
 		RecoveryID: "rec-int-4",
 		Target:     "payments",
 	})
@@ -272,7 +288,7 @@ func TestIntegration_CorrelationIDIsNotFabricated(t *testing.T) {
 
 // RecoveryStarted must not trigger a validation.
 func TestIntegration_RecoveryStartedIsIgnored(t *testing.T) {
-	_, watcher := startManager(t, "trace-started-only")
+	m, watcher := startManager(t, "trace-started-only")
 
 	evt, err := sharedevents.New(
 		sharedevents.EventTypeRecoveryStarted,
@@ -293,6 +309,9 @@ func TestIntegration_RecoveryStartedIsIgnored(t *testing.T) {
 		t.Fatalf("RecoveryStarted triggered a validation: %s", string(got.Payload))
 	case <-time.After(2 * time.Second):
 		// correct: nothing published
+	}
+	if result, found := m.GetByRecoveryID("rec-int-5"); found {
+		t.Fatalf("RecoveryStarted created a validation result: %+v", result)
 	}
 }
 
@@ -332,7 +351,7 @@ func TestIntegration_IncompletePayloadFailsDownstream(t *testing.T) {
 	}
 	time.Sleep(200 * time.Millisecond)
 
-	publishRecoveryCompleted(t, connect(t), "trace-unknown-svc", models.RecoveryPayload{
+	publishRecoveryCompleted(t, connect(t), "trace-unknown-svc", "", models.RecoveryPayload{
 		RecoveryID: "rec-int-6",
 		Target:     "payments",
 	})

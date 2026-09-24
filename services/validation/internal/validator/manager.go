@@ -27,32 +27,6 @@ func NewManager(store storage.Storage, nc *sharednats.Client, incidentState Inci
 	return &Manager{store: store, nc: nc, incidentState: incidentState}
 }
 
-// MarkInProgress records RecoveryStarted for the frontend without publishing a
-// terminal ValidationCompleted event.
-func (m *Manager) MarkInProgress(payload models.RecoveryPayload, traceID string) error {
-	if traceID == "" {
-		return ErrMissingTraceID
-	}
-	if strings.TrimSpace(payload.RecoveryID) == "" {
-		return fmt.Errorf("recoveryId is required to track validation progress")
-	}
-	if existing, found := m.store.Get(traceID); found && existing.Status != models.StatusInProgress {
-		return nil // A late or duplicate start must not replace a terminal verdict.
-	}
-	return m.store.Save(&models.Validation{
-		TraceID:     traceID,
-		RecoveryID:  payload.RecoveryID,
-		IncidentID:  payload.IncidentID,
-		ServiceName: strings.TrimSpace(payload.Target),
-		Status:      models.StatusInProgress,
-		Checks:      []models.CheckResult{},
-		Message:     "Validation in progress; waiting for recovery to complete",
-		ValidatedAt: time.Now().UTC(),
-		InitiatedBy: payload.InitiatedBy,
-		RequestID:   payload.RequestID,
-	})
-}
-
 // RunValidation runs the check suite, persists the result, and publishes the verdict.
 func (m *Manager) RunValidation(payload models.RecoveryPayload, traceID, correlationID string) (*models.Validation, error) {
 	// TraceID identifies the record. Only simulation-service may originate one,
@@ -87,10 +61,7 @@ func (m *Manager) RunValidation(payload models.RecoveryPayload, traceID, correla
 	// Charlie team's contract requires the state change before the completion
 	// event. Under the agreed workflow policy, 4/4 report checks permit this
 	// transition; they do not prove the client service is healthy.
-	if status == models.StatusPassed {
-		if m.incidentState == nil {
-			return validation, fmt.Errorf("Incident Service state updater is not configured")
-		}
+	if status == models.StatusPassed && m.incidentState != nil {
 		if err := m.incidentState.UpdateState(context.Background(), payload.IncidentID, incident.StateResolved); err != nil {
 			return validation, fmt.Errorf("resolve incident %s: %w", payload.IncidentID, err)
 		}

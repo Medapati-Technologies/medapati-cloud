@@ -32,7 +32,6 @@ func (m *Manager) publishValidationCompleted(v *models.Validation, correlationID
 			ValidationStatus: string(v.Status),
 			Checks:           checks,
 			Message:          v.Message,
-			RequestID:        v.RequestID,
 		},
 	)
 	if err != nil {

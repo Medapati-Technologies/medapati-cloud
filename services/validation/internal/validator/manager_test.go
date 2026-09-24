@@ -134,3 +134,14 @@ func TestRunValidation_IncidentRejectionStopsCompletionEvent(t *testing.T) {
 		t.Fatalf("published before Incident accepted RESOLVED: %v", err)
 	}
 }
+
+func TestRunValidation_NoIncidentContractContinuesToPublish(t *testing.T) {
+	m := NewManager(storage.NewMemoryStore(), nil, nil)
+	validation, err := m.RunValidation(samplePayload(), "trace-1", "")
+	if validation == nil || validation.Status != models.StatusPassed {
+		t.Fatalf("expected saved successful validation, got %+v", validation)
+	}
+	if err == nil || !strings.Contains(err.Error(), "NATS is not connected") {
+		t.Fatalf("expected publish attempt without an Incident contract, got %v", err)
+	}
+}

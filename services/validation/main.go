@@ -46,7 +46,11 @@ func main() {
 	}
 	defer nc.Close()
 
-	manager := validator.NewManager(store, nc, incident.NewClient(cfg.IncidentServiceURL))
+	var incidentState validator.IncidentStateUpdater
+	if cfg.IncidentServiceURL != "" {
+		incidentState = incident.NewClient(cfg.IncidentServiceURL)
+	}
+	manager := validator.NewManager(store, nc, incidentState)
 
 	// pkg/nats manages the subscription internally; Close() drains it.
 	if err := manager.Subscribe(); err != nil {

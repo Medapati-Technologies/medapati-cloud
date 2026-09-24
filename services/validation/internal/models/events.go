@@ -34,5 +34,4 @@ type ValidationPayload struct {
 	ValidationStatus string        `json:"validationStatus"` // "success" or "failed"
 	Checks           []CheckResult `json:"checks"`
 	Message          string        `json:"message,omitempty"`
-	RequestID        string        `json:"requestId,omitempty"`
 }

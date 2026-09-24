@@ -169,14 +169,14 @@ func TestPostgres_Save_UpsertsRatherThanDuplicating(t *testing.T) {
 	prefix := runPrefix(t)
 	defer cleanup(t, db, prefix)
 
-	v := sampleValidation(prefix, "upsert", models.StatusInProgress, time.Now())
+	v := sampleValidation(prefix, "upsert", models.StatusFailed, time.Now())
 	v.IncidentID = ""
 	v.ServiceName = ""
 	if err := store.Save(v); err != nil {
 		t.Fatalf("first Save: %v", err)
 	}
 
-	// Completion must replace the progress record and fill in later payload fields.
+	// A repeated result for the same trace must update the existing row.
 	v.Status = models.StatusPassed
 	v.IncidentID = prefix + "-inc"
 	v.ServiceName = "payments"
