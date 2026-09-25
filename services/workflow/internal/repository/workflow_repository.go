@@ -42,18 +42,27 @@ func (r *postgresWorkflowRepository) Create(ctx context.Context, w *model.Workfl
 
 	const insertWorkflow = `
 		INSERT INTO workflows
-			(id, incident_id, correlation_id, name, status, trigger_source, impact_snapshot)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+        (id, event_id, event_type, trace_id, incident_id, correlation_id, name, status, trigger_source, impact_snapshot)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		RETURNING created_at, updated_at`
 
 	err = tx.QueryRowContext(ctx, insertWorkflow,
-		w.ID, w.IncidentID, w.CorrelationID, w.Name, w.Status, w.TriggerSource, w.ImpactSnapshot,
+		w.ID,
+		w.EventID,
+		w.EventType,
+		w.TraceID,
+		w.IncidentID,
+		w.CorrelationID,
+		w.Name,
+		w.Status,
+		w.TriggerSource,
+		w.ImpactSnapshot,
 	).Scan(&w.CreatedAt, &w.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("repository: insert workflow: %w", err)
 	}
 
-	if err := insertSteps(ctx, tx, w.ID, w.Steps); err != nil {
+	if err := r.insertSteps(ctx, tx, w.ID, w.Steps); err != nil {
 		return err
 	}
 
@@ -66,31 +75,36 @@ func (r *postgresWorkflowRepository) Create(ctx context.Context, w *model.Workfl
 // insertSteps writes each step and reads its generated ID back. It
 // takes a *sql.Tx so it can participate in the caller's transaction
 // (used by both Create and ReplaceSteps).
-
 func (r *postgresWorkflowRepository) GetByID(
 	ctx context.Context,
 	id string,
 ) (*model.Workflow, error) {
 	const selectWorkflow = `
-        SELECT
-            id,
-            incident_id,
-            correlation_id,
-            name,
-            status,
-            trigger_source,
-            impact_snapshot,
-            created_at,
-            started_at,
-            completed_at,
-            updated_at
-        FROM workflows
-        WHERE id = $1`
+		SELECT
+			id,
+			event_id,
+			event_type,
+			trace_id,
+			incident_id,
+			correlation_id,
+			name,
+			status,
+			trigger_source,
+			impact_snapshot,
+			created_at,
+			started_at,
+			completed_at,
+			updated_at
+		FROM workflows
+		WHERE id = $1`
 
 	var w model.Workflow
 
 	err := r.db.QueryRowContext(ctx, selectWorkflow, id).Scan(
 		&w.ID,
+		&w.EventID,
+		&w.EventType,
+		&w.TraceID,
 		&w.IncidentID,
 		&w.CorrelationID,
 		&w.Name,
@@ -118,59 +132,6 @@ func (r *postgresWorkflowRepository) GetByID(
 
 	return &w, nil
 }
-func insertSteps(ctx context.Context, tx *sql.Tx, workflowID string, steps []model.WorkflowStep) error {
-	const insertStep = `
-		INSERT INTO workflow_steps
-			(id, workflow_id, step_order, action_type, description, target, reason, expected_result, status, input, output)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
-
-	for i := range steps {
-		s := &steps[i]
-
-		if s.ID == uuid.Nil {
-			s.ID = uuid.New()
-		}
-
-		s.WorkflowID = workflowID
-
-		if s.Status == "" {
-			s.Status = model.StepStatusPending
-		}
-
-		if s.Target == nil {
-			s.Target = []byte(`null`)
-		}
-
-		if s.Input == nil {
-			s.Input = []byte(`{}`)
-		}
-
-		if s.Output == nil {
-			s.Output = []byte(`{}`)
-		}
-
-		_, err := tx.ExecContext(
-			ctx,
-			insertStep,
-			s.ID,
-			workflowID,
-			s.StepOrder,
-			s.ActionType,
-			s.Description,
-			s.Target,
-			s.Reason,
-			s.ExpectedResult,
-			s.Status,
-			s.Input,
-			s.Output,
-		)
-		if err != nil {
-			return fmt.Errorf("repository: insert step %d: %w", s.StepOrder, err)
-		}
-	}
-
-	return nil
-}
 
 // ReplaceSteps deletes all existing steps for a workflow and inserts
 // the new set, atomically. Only called on the edit path, which the
@@ -185,9 +146,10 @@ func (r *postgresWorkflowRepository) ReplaceSteps(ctx context.Context, workflowI
 	if _, err := tx.ExecContext(ctx, `DELETE FROM workflow_steps WHERE workflow_id = $1`, workflowID); err != nil {
 		return fmt.Errorf("repository: delete steps: %w", err)
 	}
-	if err := insertSteps(ctx, tx, workflowID, steps); err != nil {
+	if err := r.insertSteps(ctx, tx, workflowID, steps); err != nil {
 		return err
 	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("repository: commit: %w", err)
 	}
@@ -430,10 +392,10 @@ func (r *postgresWorkflowRepository) getSteps(ctx context.Context, workflowID st
             workflow_id,
             step_order,
             action_type,
-            description,
-            target,
-            reason,
-            expected_result,
+            COALESCE(description, ''),
+            COALESCE(target, '{}'::jsonb),
+            COALESCE(reason, ''),
+            COALESCE(expected_result, ''),
             status,
             input,
             output,
@@ -505,20 +467,176 @@ func (r *postgresWorkflowRepository) UpdateStep(ctx context.Context, step *model
 
 	return nil
 }
-func (r *postgresWorkflowRepository) UpdateResolutionReport(
+func (r *postgresWorkflowRepository) SaveResolutionReport(
 	ctx context.Context,
 	workflowID string,
-	report []byte,
+	report *model.ResolutionReport,
+) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("repository: begin resolution report transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var reportID string
+
+	const reportQuery = `
+		INSERT INTO resolution_reports (
+			workflow_id,
+			event_id,
+			event_type,
+			trace_id,
+			incident_id,
+			correlation_id,
+			workflow_name,
+			status,
+			trigger_source,
+			severity,
+            blast_radius,
+            impact_summary,
+			recommended_response,
+			expected_outcome,
+			summary,
+			started_at,
+			completed_at
+		)
+		SELECT
+			$1,
+			$2,
+			$3,
+			$4,
+			$5,
+			$6,
+			$7,
+			$8,
+			$9,
+			$10,
+			$11,
+			$12,
+			$13,
+			$14,
+			$15,
+			$16,
+			$17
+		RETURNING id`
+
+	var severity string
+	var blastRadius int
+	var impactSummary string
+
+	if details, ok := report.ImpactDetails.(map[string]interface{}); ok {
+		if value, ok := details["severity"].(string); ok {
+			severity = value
+		}
+		if value, ok := details["blastRadius"].(float64); ok {
+			blastRadius = int(value)
+		}
+		if value, ok := details["impactSummary"].(string); ok {
+			impactSummary = value
+		}
+	}
+	err = tx.QueryRowContext(
+		ctx,
+		reportQuery,
+		workflowID,
+		report.EventID,
+		report.EventType,
+		report.TraceID,
+		report.IncidentID,
+		report.CorrelationID,
+		report.WorkflowName,
+		report.Status,
+		report.TriggerSource,
+		severity,
+		blastRadius,
+		impactSummary,
+		report.RecommendedResponse,
+		report.ExpectedOutcome,
+		report.Summary,
+		report.StartedAt,
+		report.CompletedAt,
+	).Scan(&reportID)
+
+	if err != nil {
+		return fmt.Errorf("repository: create resolution report: %w", err)
+	}
+
+	const stepQuery = `
+		INSERT INTO resolution_report_steps (
+			report_id,
+			step_order,
+			action,
+			description,
+			target,
+			reason,
+			expected_result,
+			status
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+
+	for _, step := range report.PlanOfAction {
+		target := ""
+
+		if value, ok := step.Target.(string); ok {
+			target = value
+		}
+
+		_, err := tx.ExecContext(
+			ctx,
+			stepQuery,
+			reportID,
+			step.StepOrder,
+			step.Action,
+			step.Description,
+			target,
+			step.Reason,
+			step.ExpectedResult,
+			step.Status,
+		)
+		if err != nil {
+			return fmt.Errorf("repository: create resolution report step: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("repository: commit resolution report: %w", err)
+	}
+
+	return nil
+}
+func (r *postgresWorkflowRepository) insertSteps(
+	ctx context.Context,
+	tx *sql.Tx,
+	workflowID string,
+	steps []model.WorkflowStep,
 ) error {
 	const query = `
-		UPDATE workflows
-		SET resolution_report = $2,
-		    updated_at = NOW()
-		WHERE id = $1`
+		INSERT INTO workflow_steps (
+			id,
+			workflow_id,
+			step_order,
+			action_type,
+			status,
+			input,
+			output
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7)`
 
-	_, err := r.db.ExecContext(ctx, query, workflowID, report)
-	if err != nil {
-		return fmt.Errorf("repository: update resolution report: %w", err)
+	for _, step := range steps {
+		_, err := tx.ExecContext(
+			ctx,
+			query,
+			step.ID,
+			workflowID,
+			step.StepOrder,
+			step.ActionType,
+			step.Status,
+			step.Input,
+			step.Output,
+		)
+		if err != nil {
+			return fmt.Errorf("repository: create workflow step: %w", err)
+		}
 	}
 
 	return nil

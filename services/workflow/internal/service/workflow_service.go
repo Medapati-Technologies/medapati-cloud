@@ -1,6 +1,7 @@
 // Package service is the Workflow Service's business-logic layer. It
 // owns all state-transition rules and orchestrates the Repository
 // (persistence) and EventProducer (NATS) on every operation.
+
 package service
 
 import (
@@ -9,7 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/dto/request"
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
@@ -272,8 +276,11 @@ func (s *workflowService) HandleImpactCalculated(ctx context.Context, payload Im
 
 	w := &model.Workflow{
 		ID:             model.NewWorkflowID(),
+		EventID:        payload.EventID,
+		EventType:      payload.EventType,
 		IncidentID:     payload.IncidentID,
 		CorrelationID:  payload.CorrelationID,
+		TraceID:        payload.TraceID,
 		Name:           fmt.Sprintf("Auto-response for incident %s", payload.IncidentID),
 		Status:         model.WorkflowStatusPending,
 		TriggerSource:  "events.impact",
@@ -318,6 +325,17 @@ func (s *workflowService) GenerateResolutionReport(
 			)
 		}
 	}
+	if len(w.ImpactSnapshot) > 0 {
+		if err := json.Unmarshal(w.ImpactSnapshot, &impact); err != nil {
+			return nil, fmt.Errorf(
+				"service: decode impact snapshot: %w",
+				err,
+			)
+		}
+	}
+
+	fmt.Printf("DEBUG impact: %#v\n", impact)
+	fmt.Printf("DEBUG blastRadius: %#v, type=%T\n", impact["blastRadius"], impact["blastRadius"])
 
 	severity := "unknown"
 	affectedServices := []string{}
@@ -336,8 +354,9 @@ func (s *workflowService) GenerateResolutionReport(
 
 	impactDetails := map[string]interface{}{
 		"severity":         severity,
-		"impact":           impact["impact"],
+		"impactSummary":    impact["impactSummary"],
 		"affectedServices": affectedServices,
+		"blastRadius":      impact["blastRadius"],
 	}
 
 	recommendedResponse := "Assess the incident impact, restore the affected service through the Recovery Service, verify service health and connectivity, and validate the resolution before closing the incident."
@@ -379,10 +398,14 @@ func (s *workflowService) GenerateResolutionReport(
 			"Workflow step %d completes successfully.",
 			step.StepOrder,
 		)
-
 		planOfAction = append(planOfAction, model.POAStep{
-			StepOrder:      step.StepOrder,
-			Action:         step.ActionType,
+			StepOrder: step.StepOrder,
+			Action: func() string {
+				if action, ok := input["action"].(string); ok && action != "" {
+					return action
+				}
+				return step.ActionType
+			}(),
 			Description:    description,
 			Target:         target,
 			Reason:         reason,
@@ -400,7 +423,9 @@ func (s *workflowService) GenerateResolutionReport(
 	)
 
 	report := &model.ResolutionReport{
-		WorkflowID:          w.ID,
+		EventID:             w.EventID,
+		EventType:           w.EventType,
+		TraceID:             w.TraceID,
 		IncidentID:          w.IncidentID,
 		CorrelationID:       w.CorrelationID,
 		WorkflowName:        w.Name,
@@ -416,18 +441,11 @@ func (s *workflowService) GenerateResolutionReport(
 	}
 
 	// Save the complete Workflow Resolution Report in PostgreSQL.
-	reportBytes, err := json.Marshal(report)
-	if err != nil {
-		return nil, fmt.Errorf(
-			"service: encode resolution report: %w",
-			err,
-		)
-	}
 
-	if err := s.repo.UpdateResolutionReport(
+	if err := s.repo.SaveResolutionReport(
 		ctx,
 		w.ID,
-		reportBytes,
+		report,
 	); err != nil {
 		return nil, fmt.Errorf(
 			"service: save resolution report: %w",
@@ -436,34 +454,6 @@ func (s *workflowService) GenerateResolutionReport(
 	}
 
 	return report, nil
-}
-
-func joinStrings(values []string) string {
-	if len(values) == 0 {
-		return "the affected service"
-	}
-
-	result := values[0]
-
-	for i := 1; i < len(values); i++ {
-		result += ", " + values[i]
-	}
-
-	return result
-}
-func (s *workflowService) transition(ctx context.Context, id string, target model.WorkflowStatus, eventType string, payload json.RawMessage) (*model.Workflow, error) {
-	w, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := w.TransitionTo(target); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidTransition, err)
-	}
-	if err := s.repo.Update(ctx, w); err != nil {
-		return nil, fmt.Errorf("service: update workflow: %w", err)
-	}
-	s.recordEvent(ctx, id, eventType, payload)
-	return w, nil
 }
 
 // completeWorkflow finalizes a workflow (normally to "completed"),
@@ -529,72 +519,136 @@ func (s *workflowService) publishCompleted(ctx context.Context, w *model.Workflo
 	}
 }
 func buildDefaultSteps(payload ImpactCalculatedPayload) []model.WorkflowStep {
-	if len(payload.AffectedServices) == 0 {
-		return []model.WorkflowStep{{
-			StepOrder:      1,
-			ActionType:     "trigger_recovery",
-			Status:         model.StepStatusPending,
-			Description:    "Execute the required recovery action for the affected incident.",
-			Target:         json.RawMessage(`null`),
-			Reason:         "No specific affected service was provided, so a generic recovery step is created.",
-			ExpectedResult: "The affected service is restored successfully.",
-			Input:          json.RawMessage(`{}`),
-		}}
-	}
-
 	steps := make([]model.WorkflowStep, 0, len(payload.AffectedServices))
 
-	for i, svc := range payload.AffectedServices {
+	for index, serviceName := range payload.AffectedServices {
+		action := "restart_service"
+		description := fmt.Sprintf(
+			"Restart the affected service %s.",
+			serviceName,
+		)
+		reason := fmt.Sprintf(
+			"Service %s was identified as affected by the incident.",
+			serviceName,
+		)
+		expectedResult := fmt.Sprintf(
+			"Service %s is restored and becomes operational.",
+			serviceName,
+		)
+
+		switch serviceName {
+		case "authentication_service":
+			action = "restart_service"
+			description = "Restart the authentication service."
+			reason = "The authentication service was identified as affected by the incident."
+			expectedResult = "Authentication service is restored and login requests can be processed."
+
+		case "order_service":
+			action = "restart_service"
+			description = "Restart the order service."
+			reason = "The order service was identified as affected by the incident."
+			expectedResult = "Order service is restored and order requests can be processed."
+
+		case "payment_service":
+			action = "restart_service"
+			description = "Restart the payment service."
+			reason = "The payment service was identified as affected by the incident."
+			expectedResult = "Payment service is restored and payment requests can be processed."
+
+		case "notification_service":
+			action = "restart_service"
+			description = "Restart the notification service."
+			reason = "The notification service was identified as affected by the incident."
+			expectedResult = "Notification service is restored and notifications can be delivered."
+
+		case "configuration_service":
+			action = "restart_service"
+			description = "Restart the configuration service."
+			reason = "The configuration service was identified as affected by the incident."
+			expectedResult = "Configuration service is restored and configuration requests can be processed."
+
+		case "database_connection_failure":
+			action = "restore_database_connection"
+			description = "Restore the database connection."
+			reason = "A database connection failure was identified as part of the incident."
+			expectedResult = "Database connectivity is restored and dependent services can access the database."
+
+		default:
+			action = "restart_service"
+			description = fmt.Sprintf("Restart the affected service %s.", serviceName)
+			reason = fmt.Sprintf("Service %s was identified as affected by the incident.", serviceName)
+			expectedResult = fmt.Sprintf("Service %s is restored and becomes operational.", serviceName)
+		}
+
 		input, _ := json.Marshal(map[string]string{
-			"action": "restart_service",
-			"target": svc,
+			"action": action,
+			"target": serviceName,
 		})
 
-		target, _ := json.Marshal(svc)
+		target, _ := json.Marshal(serviceName)
 
 		steps = append(steps, model.WorkflowStep{
-			StepOrder:      i + 1,
+			ID:             uuid.New(),
+			StepOrder:      index + 1,
 			ActionType:     "trigger_recovery",
-			Status:         model.StepStatusPending,
-			Description:    fmt.Sprintf("Restart the affected service %s.", svc),
+			Description:    description,
 			Target:         target,
-			Reason:         fmt.Sprintf("Service %s was identified as affected by the incident.", svc),
-			ExpectedResult: fmt.Sprintf("Service %s is restored and becomes operational.", svc),
+			Reason:         reason,
+			ExpectedResult: expectedResult,
+			Status:         model.StepStatusPending,
 			Input:          input,
+			Output:         json.RawMessage(`{}`),
 		})
 	}
 
 	return steps
 }
 
-// stepsFromRequest converts request DTOs into domain steps.
-func stepsFromRequest(reqSteps []request.StepRequest) []model.WorkflowStep {
-	steps := make([]model.WorkflowStep, 0, len(reqSteps))
+func stepsFromRequest(steps []request.StepRequest) []model.WorkflowStep {
+	result := make([]model.WorkflowStep, 0, len(steps))
 
-	for _, sr := range reqSteps {
-		input := sr.Input
-		if input == nil {
-			input = json.RawMessage(`{}`)
-		}
-
-		var inputData map[string]interface{}
-		_ = json.Unmarshal(input, &inputData)
-
-		target := inputData["target"]
-
-		targetJSON, _ := json.Marshal(target)
-
-		steps = append(steps, model.WorkflowStep{
-			StepOrder:      sr.StepOrder,
-			ActionType:     sr.ActionType,
+	for _, step := range steps {
+		result = append(result, model.WorkflowStep{
+			ID:             uuid.New(),
+			StepOrder:      step.StepOrder,
+			ActionType:     step.ActionType,
+			Description:    step.Description,
+			Target:         step.Target,
+			Reason:         step.Reason,
+			ExpectedResult: step.ExpectedResult,
 			Status:         model.StepStatusPending,
-			Description:    fmt.Sprintf("Execute workflow step %d using the configured action.", sr.StepOrder),
-			Target:         targetJSON,
-			Reason:         fmt.Sprintf("Execute the required action for workflow step %d.", sr.StepOrder),
-			ExpectedResult: fmt.Sprintf("Workflow step %d completes successfully.", sr.StepOrder),
-			Input:          input,
+			Input:          step.Input,
 		})
 	}
 
-	return steps
+	return result
+}
+
+func (s *workflowService) transition(
+	ctx context.Context,
+	id string,
+	target model.WorkflowStatus,
+	eventType string,
+	payload json.RawMessage,
+) (*model.Workflow, error) {
+	w, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := w.TransitionTo(target); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidTransition, err)
+	}
+
+	if err := s.repo.Update(ctx, w); err != nil {
+		return nil, fmt.Errorf("service: update workflow: %w", err)
+	}
+
+	s.recordEvent(ctx, id, eventType, payload)
+
+	return w, nil
+}
+
+func joinStrings(values []string) string {
+	return strings.Join(values, ", ")
 }

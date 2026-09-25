@@ -60,5 +60,5 @@ type WorkflowRepository interface {
 
 	ListBlueprints(ctx context.Context) ([]*model.WorkflowBlueprint, error)
 	UpdateStep(ctx context.Context, step *model.WorkflowStep) error
-	UpdateResolutionReport(ctx context.Context, workflowID string, report []byte) error
+	SaveResolutionReport(ctx context.Context, workflowID string, report *model.ResolutionReport) error
 }

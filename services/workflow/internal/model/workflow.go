@@ -77,6 +77,8 @@ func NewCorrelationID() string {
 // incident/correlation chain, with an ordered set of steps.
 type Workflow struct {
 	ID             string
+	EventID        string
+	EventType      string
 	IncidentID     string
 	CorrelationID  string
 	TraceID        string

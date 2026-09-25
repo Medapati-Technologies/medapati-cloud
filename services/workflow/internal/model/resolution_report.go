@@ -2,8 +2,11 @@ package model
 
 import "time"
 
+// ResolutionReport contains the complete resolution details for a workflow.
 type ResolutionReport struct {
-	WorkflowID          string         `json:"workflowId"`
+	EventID             string         `json:"eventId"`
+	EventType           string         `json:"eventType"`
+	TraceID             string         `json:"traceId"`
 	IncidentID          string         `json:"incidentId"`
 	CorrelationID       string         `json:"correlationId"`
 	WorkflowName        string         `json:"workflowName"`
@@ -19,6 +22,7 @@ type ResolutionReport struct {
 	CompletedAt         *time.Time     `json:"completedAt,omitempty"`
 }
 
+// POAStep represents one step in the resolution Plan of Action.
 type POAStep struct {
 	StepOrder      int         `json:"stepOrder"`
 	Action         string      `json:"action"`
@@ -29,10 +33,13 @@ type POAStep struct {
 	Status         StepStatus  `json:"status"`
 }
 
+// ReportStep represents an execution step in the resolution report.
 type ReportStep struct {
-	StepOrder  int         `json:"stepOrder"`
-	ActionType string      `json:"actionType"`
-	Status     StepStatus  `json:"status"`
-	Input      interface{} `json:"input"`
-	Output     interface{} `json:"output"`
+	StepOrder      int         `json:"stepOrder"`
+	Action         string      `json:"action"`
+	Description    string      `json:"description"`
+	Target         interface{} `json:"target"`
+	Reason         string      `json:"reason"`
+	ExpectedResult string      `json:"expectedResult"`
+	Status         StepStatus  `json:"status"`
 }

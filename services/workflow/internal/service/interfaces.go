@@ -42,6 +42,8 @@ type EventProducer interface {
 // ImpactCalculatedPayload is the minimal set of fields the Service
 // layer needs from a consumed ImpactCalculated event.
 type ImpactCalculatedPayload struct {
+	EventID          string
+	EventType        string
 	IncidentID       string
 	CorrelationID    string
 	TraceID          string

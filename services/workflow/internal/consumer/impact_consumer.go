@@ -112,6 +112,8 @@ func (c *ImpactConsumer) handle(event events.Event) {
 	workflow, err := c.svc.HandleImpactCalculated(
 		context.Background(),
 		service.ImpactCalculatedPayload{
+			EventID:          event.EventID,
+			EventType:        event.EventType,
 			IncidentID:       payload.IncidentID,
 			CorrelationID:    event.CorrelationID,
 			TraceID:          event.TraceID,
