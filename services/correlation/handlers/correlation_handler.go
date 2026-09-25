@@ -23,7 +23,6 @@ type detectionRequest struct {
 	TraceID     string `json:"trace_id"`
 	Service     string `json:"service"`
 	Category    string `json:"category"`
-	Message     string `json:"message"`
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -51,10 +50,16 @@ func (h *Handler) CreateCorrelation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.TraceID == "" {
+	if req.DetectionID == "" ||
+		req.TraceID == "" ||
+		req.Service == "" ||
+		req.Category == "" {
+
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "trace_id is required"})
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": "detection_id, trace_id, service and category are required",
+		})
 		return
 	}
 
@@ -63,23 +68,25 @@ func (h *Handler) CreateCorrelation(w http.ResponseWriter, r *http.Request) {
 		TraceID:     req.TraceID,
 		Service:     req.Service,
 		Category:    req.Category,
-		Message:     req.Message,
 		OccurredAt:  time.Now().UTC(),
 	})
 
 	if isNew {
-	h.ev.Publish(
-		"correlation.completed",
-		"correlation-service",
-		corr.TraceID,
-		corr.CorrelationID,
-		map[string]any{
-			"correlation_id": corr.CorrelationID,
-			"trace_id":       corr.TraceID,
-			"detection_ids":  corr.DetectionIDs,
-		},
-	)
-}
+		h.ev.Publish(
+			"correlation.completed",
+			"correlation-service",
+			corr.TraceID,
+			corr.CorrelationID,
+			map[string]any{
+				"correlation_id": corr.CorrelationID,
+				"trace_id":       corr.TraceID,
+				"detection_ids":  corr.DetectionIDs,
+				"service":        corr.Service,
+				"category":       corr.Category,
+				"rule_name":      corr.RuleName,
+			},
+		)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if isNew {
@@ -87,15 +94,36 @@ func (h *Handler) CreateCorrelation(w http.ResponseWriter, r *http.Request) {
 	} else {
 		w.WriteHeader(http.StatusOK)
 	}
-	_ = json.NewEncoder(w).Encode(corr)
+	if err := json.NewEncoder(w).Encode(corr); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 }
 
 func (h *Handler) ListCorrelations(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(h.svc.List())
+
+	if err := json.NewEncoder(w).Encode(h.svc.List()); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
 }
 
 func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(h.ev.List())
+
+	if err := json.NewEncoder(w).Encode(h.ev.List()); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
 }

@@ -16,15 +16,16 @@ type DetectionInput struct {
 	TraceID     string
 	Service     string
 	Category    string
-	Message     string
 	OccurredAt  time.Time
 }
 
 type CorrelationRule struct {
 	Name          string
+	RuleType      string
 	Service       string
 	Category      string
 	TimeWindowMin int
+	Priority      int
 	Enabled       bool
 }
 
@@ -41,7 +42,38 @@ func NewCorrelationService(db *sql.DB) *CorrelationService {
 	s := &CorrelationService{
 		db: db,
 		rules: []CorrelationRule{
-			{Name: "same-service-category", Service: "*", Category: "*", TimeWindowMin: 10, Enabled: true},
+			{
+				Name:          "same-trace-id",
+				RuleType:      "trace-id",
+				TimeWindowMin: 10,
+				Priority:      1,
+				Enabled:       true,
+			},
+			{
+				Name:          "same-service-category",
+				RuleType:      "service-category",
+				Service:       "*",
+				Category:      "*",
+				TimeWindowMin: 10,
+				Priority:      2,
+				Enabled:       true,
+			},
+			{
+				Name:          "same-service",
+				RuleType:      "service",
+				Service:       "*",
+				TimeWindowMin: 10,
+				Priority:      3,
+				Enabled:       true,
+			},
+			{
+				Name:          "same-category",
+				RuleType:      "category",
+				Category:      "*",
+				TimeWindowMin: 10,
+				Priority:      4,
+				Enabled:       true,
+			},
 		},
 		active: make(map[string]*models.Correlation),
 		all:    make(map[string]models.Correlation),
@@ -51,7 +83,29 @@ func NewCorrelationService(db *sql.DB) *CorrelationService {
 		log.Printf("warning: failed to load existing correlations: %v", err)
 	} else {
 		for _, c := range existing {
+
 			s.all[c.CorrelationID] = c
+
+			var key string
+
+			switch c.RuleName {
+
+			case "same-trace-id":
+				key = "trace|" + c.TraceID
+
+			case "same-service":
+				key = "service|" + c.Service
+
+			case "same-category":
+				key = "category|" + c.Category
+
+			default:
+				key = "service-category|" + c.Service + "|" + c.Category
+			}
+
+			copyCorr := c
+			s.active[key] = &copyCorr
+			s.counter++
 		}
 	}
 
@@ -59,51 +113,63 @@ func NewCorrelationService(db *sql.DB) *CorrelationService {
 }
 
 func (s *CorrelationService) GroupDetection(d DetectionInput) (models.Correlation, bool) {
-	rule := s.matchRule(d)
-	key := d.Service + "|" + d.Category
+
 	now := time.Now().UTC()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if existing, ok := s.active[key]; ok {
-		window := time.Duration(rule.TimeWindowMin) * time.Minute
+	existing, rule := s.findMatchingCorrelation(d, now)
 
-		if now.Sub(existing.UpdatedAt) <= window {
+	log.Printf(
+		"Correlation Rule Matched: %s | Service=%s | Category=%s",
+		rule.Name,
+		d.Service,
+		d.Category,
+	)
 
-			exists := false
+	if existing != nil {
 
-			for _, id := range existing.DetectionIDs {
-				if id == d.DetectionID {
-					exists = true
-					break
-				}
+		found := false
+
+		for _, id := range existing.DetectionIDs {
+			if id == d.DetectionID {
+				found = true
+				break
 			}
-
-			if !exists {
-				existing.DetectionIDs = append(existing.DetectionIDs, d.DetectionID)
-			}
-
-			existing.UpdatedAt = now
-			s.all[existing.CorrelationID] = *existing
-
-			if err := database.Save(s.db, *existing); err != nil {
-				log.Printf("error: failed to save correlation: %v", err)
-			}
-
-			return *existing, false
 		}
+
+		if !found {
+			existing.DetectionIDs = append(existing.DetectionIDs, d.DetectionID)
+		}
+
+		existing.UpdatedAt = now
+		existing.RuleName = rule.Name
+
+		s.all[existing.CorrelationID] = *existing
+
+		if err := database.Save(s.db, *existing); err != nil {
+			log.Printf("error: failed to save correlation: %v", err)
+		}
+
+		return *existing, false
 	}
+
+	key := s.buildGroupingKey(d, rule)
+
 	s.counter++
+
 	corr := &models.Correlation{
 		CorrelationID: fmt.Sprintf("corr-%03d", s.counter),
 		TraceID:       d.TraceID,
+		Service:       d.Service,
+		Category:      d.Category,
 		DetectionIDs:  []string{d.DetectionID},
 		RuleName:      rule.Name,
-		Reason:        fmt.Sprintf("detections on %s/%s grouped within %dm window", d.Service, d.Category, rule.TimeWindowMin),
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
+
 	s.active[key] = corr
 	s.all[corr.CorrelationID] = *corr
 
@@ -113,7 +179,6 @@ func (s *CorrelationService) GroupDetection(d DetectionInput) (models.Correlatio
 
 	return *corr, true
 }
-
 func (s *CorrelationService) List() []models.Correlation {
 	out, err := database.GetAll(s.db)
 	if err != nil {
@@ -129,16 +194,91 @@ func (s *CorrelationService) List() []models.Correlation {
 	return out
 }
 
-func (s *CorrelationService) matchRule(d DetectionInput) CorrelationRule {
-	for _, r := range s.rules {
-		if !r.Enabled {
-			continue
-		}
-		serviceOK := r.Service == "*" || r.Service == d.Service
-		categoryOK := r.Category == "*" || r.Category == d.Category
-		if serviceOK && categoryOK {
-			return r
+func (s *CorrelationService) matchRule() CorrelationRule {
+	return CorrelationRule{
+		Name:          "same-service-category",
+		RuleType:      "service-category",
+		Service:       "*",
+		Category:      "*",
+		TimeWindowMin: 10,
+		Priority:      2,
+		Enabled:       true,
+	}
+}
+func (s *CorrelationService) findMatchingCorrelation(
+	d DetectionInput,
+	now time.Time,
+) (*models.Correlation, CorrelationRule) {
+
+	for priority := 1; priority <= len(s.rules); priority++ {
+
+		for _, rule := range s.rules {
+
+			if !rule.Enabled || rule.Priority != priority {
+				continue
+			}
+
+			window := time.Duration(rule.TimeWindowMin) * time.Minute
+
+			for _, corr := range s.active {
+
+				if now.Sub(corr.UpdatedAt) > window {
+					continue
+				}
+
+				if s.matchesRule(corr, d, rule) {
+					return corr, rule
+				}
+			}
 		}
 	}
-	return CorrelationRule{Name: "default", TimeWindowMin: 10, Enabled: true}
+
+	return nil, s.matchRule()
+}
+
+func (s *CorrelationService) buildGroupingKey(
+	d DetectionInput,
+	rule CorrelationRule,
+) string {
+
+	switch rule.Name {
+
+	case "same-trace-id":
+		return "trace|" + d.TraceID
+
+	case "same-service":
+		return "service|" + d.Service
+
+	case "same-category":
+		return "category|" + d.Category
+
+	default:
+		return "service-category|" + d.Service + "|" + d.Category
+	}
+}
+func (s *CorrelationService) matchesRule(
+	c *models.Correlation,
+	d DetectionInput,
+	rule CorrelationRule,
+) bool {
+
+	switch rule.RuleType {
+
+	case "trace-id":
+		return d.TraceID != "" &&
+			c.TraceID == d.TraceID
+
+	case "service-category":
+		return c.Service == d.Service &&
+			c.Category == d.Category
+
+	case "service":
+		return c.Service == d.Service
+
+	case "category":
+		return c.Category == d.Category
+
+	default:
+		return false
+	}
 }
