@@ -20,20 +20,26 @@ func NewPublisher(nc *gonats.Conn, pubSubject string) *Publisher {
 	}
 }
 
+// Publish iterates through the events and publishes each one individually
+// as a single JSON object, preventing the "cannot unmarshal array" error.
 func (p *Publisher) Publish(events []models.Event) error {
 	if len(events) == 0 {
 		return nil
 	}
 
-	data, err := json.Marshal(events)
-	if err != nil {
-		log.Printf("❌ Failed to marshal detection events: %v", err)
-		return err
-	}
+	for _, event := range events {
+		// Marshal a SINGLE event, not the whole slice
+		data, err := json.Marshal(event)
+		if err != nil {
+			log.Printf("❌ Failed to marshal detection event: %v", err)
+			return err
+		}
 
-	if err := p.nc.Publish(p.pubSubject, data); err != nil {
-		log.Printf("❌ Failed to publish detection events to %s: %v", p.pubSubject, err)
-		return err
+		// Publish the single event
+		if err := p.nc.Publish(p.pubSubject, data); err != nil {
+			log.Printf("❌ Failed to publish detection event to %s: %v", p.pubSubject, err)
+			return err
+		}
 	}
 
 	log.Printf("📤 Published %d detection event(s) to subject: %s", len(events), p.pubSubject)

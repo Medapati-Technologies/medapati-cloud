@@ -7,9 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/postgres" // Import postgres driver
-	_ "github.com/golang-migrate/migrate/v4/source/file"       // Import file source
 	"github.com/medapati-cloud/medapati-cloud/services/detection/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -32,6 +29,7 @@ type DetectionRecord struct {
 }
 
 // InitDB connects to PostgreSQL and auto-migrates the schema
+// InitDB connects to PostgreSQL and auto-migrates the schema
 func InitDB(databaseURL string) *gorm.DB {
 	// 1. Connect with GORM
 	db, err := gorm.Open(postgres.Open(databaseURL), &gorm.Config{})
@@ -39,18 +37,13 @@ func InitDB(databaseURL string) *gorm.DB {
 		log.Fatalf("❌ Failed to connect to database: %v", err)
 	}
 
-	// 2. Run Migrations using golang-migrate
-	// "file://migrations" looks for the migrations folder in the current working directory
-	m, err := migrate.New("file://migration", databaseURL)
+	// 2. Auto-Migrate the schema using GORM (No external SQL files needed!)
+	err = db.AutoMigrate(&DetectionRecord{})
 	if err != nil {
-		log.Fatalf("❌ Failed to initialize migration source: %v", err)
+		log.Fatalf("❌ Failed to auto-migrate database schema: %v", err)
 	}
 
-	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		log.Fatalf("❌ Failed to run database migrations: %v", err)
-	}
-
-	log.Println("✅ Database connected and migrations applied successfully")
+	log.Println("✅ Database connected and schema initialized successfully")
 	return db
 }
 

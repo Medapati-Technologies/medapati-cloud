@@ -11,12 +11,12 @@ import (
 	"github.com/medapati-cloud/medapati-cloud/services/correlation/service"
 )
 
+// ✅ Updated to match the EXACT JSON being published by Detection
 type DetectionEvent struct {
-	DetectionID string    `json:"detection_id"`
-	TraceID     string    `json:"trace_id"`
-	Service     string    `json:"service"`
-	Category    string    `json:"category"`
-	Timestamp   time.Time `json:"timestamp,omitempty"`
+	DetectionID string                 `json:"detection_id"`
+	TraceID     string                 `json:"trace_id"`
+	Timestamp   time.Time              `json:"timestamp,omitempty"`
+	Payload     map[string]interface{} `json:"payload"` // ✅ Capture the nested payload
 }
 
 type Subscriber struct {
@@ -36,47 +36,46 @@ func (s *Subscriber) SubscribeToDetections(
 ) error {
 
 	_, err := s.conn.Subscribe(
-		"detection.events",
+		"detection.created",
 		func(msg *nats.Msg) {
 
-			log.Printf(
-				"Received detection event: %s",
-				string(msg.Data),
-			)
+			log.Printf("Received detection event: %s", string(msg.Data))
 
 			var detection DetectionEvent
 
 			if err := json.Unmarshal(msg.Data, &detection); err != nil {
-				log.Printf(
-					"Failed to decode detection event: %v",
-					err,
-				)
+				log.Printf("Failed to decode detection event: %v", err)
 				return
 			}
 
-			// Validate required fields
-			if detection.DetectionID == "" ||
-				detection.TraceID == "" ||
-				detection.Service == "" ||
-				detection.Category == "" {
+			// ✅ Extract service and category from the nested payload map
+			serviceStr := ""
+			categoryStr := ""
 
-				log.Println(
-					"Invalid detection event: required fields are missing",
-				)
+			if svcVal, ok := detection.Payload["service"].(string); ok {
+				serviceStr = svcVal
+			}
+			if catVal, ok := detection.Payload["category"].(string); ok {
+				categoryStr = catVal
+			}
+
+			// ✅ Validate using the extracted values
+			if detection.DetectionID == "" || detection.TraceID == "" || serviceStr == "" || categoryStr == "" {
+				log.Println("Invalid detection event: required fields are missing in payload")
 				return
 			}
 
 			occurredAt := detection.Timestamp
-
 			if occurredAt.IsZero() {
 				occurredAt = time.Now().UTC()
 			}
 
+			// ✅ Pass the extracted strings to the Correlation service
 			input := service.DetectionInput{
 				DetectionID: detection.DetectionID,
 				TraceID:     detection.TraceID,
-				Service:     detection.Service,
-				Category:    detection.Category,
+				Service:     serviceStr,
+				Category:    categoryStr,
 				OccurredAt:  occurredAt,
 			}
 
@@ -89,25 +88,9 @@ func (s *Subscriber) SubscribeToDetections(
 				correlation.CorrelationID,
 			)
 
-			/*
-				Publish the complete correlation every time.
-
-				This is important because additional detections may be
-				added to an existing correlation.
-
-				Example:
-				First event  -> [det-101]
-				Second event -> [det-101, det-102]
-				Third event  -> [det-101, det-102, det-103]
-			*/
-			if err := publisher.PublishCorrelation(
-				correlation,
-			); err != nil {
-
-				log.Printf(
-					"Failed to publish correlation event: %v",
-					err,
-				)
+			// Publish the complete correlation
+			if err := publisher.PublishCorrelation(correlation); err != nil {
+				log.Printf("Failed to publish correlation event: %v", err)
 				return
 			}
 
@@ -123,15 +106,7 @@ func (s *Subscriber) SubscribeToDetections(
 				},
 			)
 
-			log.Printf(
-				"Published correlation event: %s",
-				correlation.CorrelationID,
-			)
-
-			log.Printf(
-				"Stored correlation event for /events: %s",
-				correlation.CorrelationID,
-			)
+			log.Printf("Published correlation event: %s", correlation.CorrelationID)
 		},
 	)
 
@@ -139,9 +114,7 @@ func (s *Subscriber) SubscribeToDetections(
 		return err
 	}
 
-	log.Println(
-		"Subscribed to NATS subject: detection.events",
-	)
+	log.Println("Subscribed to NATS subject: detection.created")
 
 	return nil
 }

@@ -40,5 +40,5 @@ func (p *Publisher) PublishCorrelation(
 		return err
 	}
 
-	return p.conn.Publish("correlation.events", data)
+	return p.conn.Publish("correlation.completed", data)
 }
