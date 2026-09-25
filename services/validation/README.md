@@ -14,20 +14,19 @@ and publishes no `ValidationCompleted` event.
 
 Charlie team's contract requires Validation to request
 `PATCH /api/v1/incidents/{incidentId}/state` with
-`{"newState":"RESOLVED"}` before publishing `ValidationCompleted`.
+`{"newState":"VALIDATED"}` before publishing `ValidationCompleted`.
 Under the agreed workflow policy, Validation makes that request only when all
 four Recovery-report checks pass. A failed validation does not request
-`RESOLVED`; it still publishes its failed verdict. When an Incident URL is
-configured, a rejected or unreachable transition prevents publication. When
-no Incident URL is configured, Validation has no transition contract to call
-and publishes the validation result directly.
+`VALIDATED`; it still publishes its failed verdict. When an Incident URL is
+configured, a rejected or unreachable transition prevents publication. A
+successful validation also does not publish when no Incident URL is configured.
 
 Set `INCIDENT_SERVICE_URL` to the Incident Service base URL, for example
 `http://localhost:8005` for local processes or
 `http://incident-service:8005` when that service exists on the same Docker
 network. The Incident service currently in this repository exposes only
 `/health`; configure the URL only when its state-transition route is available.
-Resolving the incident here is a workflow policy; the four checks do not
+Validating the incident here is a workflow policy; the four checks do not
 measure client-service health.
 
 ## Agreed checks

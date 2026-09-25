@@ -107,6 +107,7 @@ services:
       - PORT=8009
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
+      - INCIDENT_SERVICE_URL=${INCIDENT_SERVICE_URL:-}
     depends_on:
       postgres:
         condition: service_healthy

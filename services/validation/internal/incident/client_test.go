@@ -20,13 +20,13 @@ func TestUpdateState_UsesIncidentContract(t *testing.T) {
 		var body struct {
 			NewState string `json:"newState"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.NewState != StateResolved {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.NewState != StateValidated {
 			t.Errorf("unexpected body: %+v, %v", body, err)
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	if err := NewClient(server.URL).UpdateState(context.Background(), "inc-1", StateResolved); err != nil {
+	if err := NewClient(server.URL).UpdateState(context.Background(), "inc-1", StateValidated); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -36,7 +36,7 @@ func TestUpdateState_PropagatesIncidentRejection(t *testing.T) {
 		http.Error(w, "invalid state transition", http.StatusBadRequest)
 	}))
 	defer server.Close()
-	err := NewClient(server.URL).UpdateState(context.Background(), "inc-1", StateResolved)
+	err := NewClient(server.URL).UpdateState(context.Background(), "inc-1", StateValidated)
 	if err == nil || !strings.Contains(err.Error(), "HTTP 400") {
 		t.Fatalf("expected Incident rejection, got %v", err)
 	}

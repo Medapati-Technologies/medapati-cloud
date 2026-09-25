@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const StateResolved = "RESOLVED"
+const StateValidated = "VALIDATED"
 
 // Client calls the Incident Service's state-transition API.
 type Client struct {

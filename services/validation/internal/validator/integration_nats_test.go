@@ -26,6 +26,12 @@ func TestIntegration_IncidentStateBeforeCompletionEvent(t *testing.T) {
 		if r.Method != http.MethodPatch || r.URL.Path != "/api/v1/incidents/inc-int-order/state" {
 			t.Errorf("unexpected Incident request: %s %s", r.Method, r.URL.Path)
 		}
+		var body struct {
+			NewState string `json:"newState"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.NewState != incident.StateValidated {
+			t.Errorf("unexpected Incident state request: %+v, %v", body, err)
+		}
 		close(patched)
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -43,7 +49,7 @@ func TestIntegration_IncidentStateBeforeCompletionEvent(t *testing.T) {
 	select {
 	case <-patched:
 	default:
-		t.Fatalf("ValidationCompleted arrived before Incident accepted RESOLVED: %+v", event)
+		t.Fatalf("ValidationCompleted arrived before Incident accepted VALIDATED: %+v", event)
 	}
 }
 

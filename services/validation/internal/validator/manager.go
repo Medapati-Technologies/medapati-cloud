@@ -61,9 +61,12 @@ func (m *Manager) RunValidation(payload models.RecoveryPayload, traceID, correla
 	// Charlie team's contract requires the state change before the completion
 	// event. Under the agreed workflow policy, 4/4 report checks permit this
 	// transition; they do not prove the client service is healthy.
-	if status == models.StatusPassed && m.incidentState != nil {
-		if err := m.incidentState.UpdateState(context.Background(), payload.IncidentID, incident.StateResolved); err != nil {
-			return validation, fmt.Errorf("resolve incident %s: %w", payload.IncidentID, err)
+	if status == models.StatusPassed {
+		if m.incidentState == nil {
+			return validation, fmt.Errorf("validate incident %s: Incident Service URL is not configured", payload.IncidentID)
+		}
+		if err := m.incidentState.UpdateState(context.Background(), payload.IncidentID, incident.StateValidated); err != nil {
+			return validation, fmt.Errorf("validate incident %s: %w", payload.IncidentID, err)
 		}
 	}
 

@@ -83,15 +83,15 @@ func TestSubscribe_RequiresNATS(t *testing.T) {
 	}
 }
 
-func TestRunValidation_ResolvesOnlyAfterFourChecksPass(t *testing.T) {
+func TestRunValidation_ValidatesIncidentOnlyAfterFourChecksPass(t *testing.T) {
 	state := &fakeIncidentState{}
 	m := NewManager(storage.NewMemoryStore(), nil, state)
 	validation, err := m.RunValidation(samplePayload(), "trace-1", "")
 	if validation == nil || validation.Status != models.StatusPassed {
 		t.Fatalf("expected successful report validation, got %+v", validation)
 	}
-	if len(state.calls) != 1 || state.calls[0] != "inc-001:RESOLVED" {
-		t.Fatalf("expected one RESOLVED request before publishing, got %v", state.calls)
+	if len(state.calls) != 1 || state.calls[0] != "inc-001:VALIDATED" {
+		t.Fatalf("expected one VALIDATED request before publishing, got %v", state.calls)
 	}
 	if err == nil || !strings.Contains(err.Error(), "NATS is not connected") {
 		t.Fatalf("expected later publish error, got %v", err)
@@ -115,7 +115,7 @@ func TestRunValidation_UsesRecoveryTargetAsServiceName(t *testing.T) {
 	if validation == nil || validation.Status != models.StatusPassed || validation.ServiceName != "payments" {
 		t.Fatalf("expected target-based success for payments, got %+v", validation)
 	}
-	if len(state.calls) != 1 || state.calls[0] != "inc-001:RESOLVED" {
+	if len(state.calls) != 1 || state.calls[0] != "inc-001:VALIDATED" {
 		t.Fatalf("expected Incident update after four checks, got %v", state.calls)
 	}
 	if err == nil || !strings.Contains(err.Error(), "NATS is not connected") {
@@ -131,17 +131,20 @@ func TestRunValidation_IncidentRejectionStopsCompletionEvent(t *testing.T) {
 		t.Fatalf("expected saved validation and Incident rejection, got %+v, %v", validation, err)
 	}
 	if strings.Contains(err.Error(), "NATS is not connected") {
-		t.Fatalf("published before Incident accepted RESOLVED: %v", err)
+		t.Fatalf("published before Incident accepted VALIDATED: %v", err)
 	}
 }
 
-func TestRunValidation_NoIncidentContractContinuesToPublish(t *testing.T) {
+func TestRunValidation_NoIncidentContractStopsCompletionEvent(t *testing.T) {
 	m := NewManager(storage.NewMemoryStore(), nil, nil)
 	validation, err := m.RunValidation(samplePayload(), "trace-1", "")
 	if validation == nil || validation.Status != models.StatusPassed {
 		t.Fatalf("expected saved successful validation, got %+v", validation)
 	}
-	if err == nil || !strings.Contains(err.Error(), "NATS is not connected") {
-		t.Fatalf("expected publish attempt without an Incident contract, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "Incident Service URL is not configured") {
+		t.Fatalf("expected missing Incident contract to stop publication, got %v", err)
+	}
+	if strings.Contains(err.Error(), "NATS is not connected") {
+		t.Fatalf("published without an Incident state update: %v", err)
 	}
 }
