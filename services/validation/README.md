@@ -14,10 +14,10 @@ and publishes no `ValidationCompleted` event.
 
 Charlie team's contract requires Validation to request
 `PATCH /api/v1/incidents/{incidentId}/state` with
-`{"newState":"VALIDATED"}` before publishing `ValidationCompleted`.
+`{"newState":"RESOLVED"}` before publishing `ValidationCompleted`.
 Under the agreed workflow policy, Validation makes that request only when all
 four Recovery-report checks pass. A failed validation does not request
-`VALIDATED`; it still publishes its failed verdict. When an Incident URL is
+`RESOLVED`; it still publishes its failed verdict. When an Incident URL is
 configured, a rejected or unreachable transition prevents publication. A
 successful validation also does not publish when no Incident URL is configured.
 

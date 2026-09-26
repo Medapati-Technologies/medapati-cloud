@@ -29,7 +29,7 @@ func TestIntegration_IncidentStateBeforeCompletionEvent(t *testing.T) {
 		var body struct {
 			NewState string `json:"newState"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.NewState != incident.StateValidated {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.NewState != incident.StateResolved {
 			t.Errorf("unexpected Incident state request: %+v, %v", body, err)
 		}
 		close(patched)
@@ -49,7 +49,7 @@ func TestIntegration_IncidentStateBeforeCompletionEvent(t *testing.T) {
 	select {
 	case <-patched:
 	default:
-		t.Fatalf("ValidationCompleted arrived before Incident accepted VALIDATED: %+v", event)
+		t.Fatalf("ValidationCompleted arrived before Incident accepted RESOLVED: %+v", event)
 	}
 }
 
@@ -288,7 +288,7 @@ func TestIntegration_CorrelationIDIsNotFabricated(t *testing.T) {
 	})
 
 	if evt := awaitEvent(t, watcher); evt.CorrelationID != "" {
-		t.Errorf("CorrelationID was invented: %q -- only correlation-service may mint one", evt.CorrelationID)
+		t.Errorf("CorrelationID was changed instead of being propagated: %q", evt.CorrelationID)
 	}
 }
 

@@ -5,10 +5,13 @@ import (
 
 	impacthealth "impact/handler"
 	"impact/internal/handlers"
+	"impact/repository"
 )
 
-func RegisterRoutes(handler *handlers.ImpactHandler) {
+func RegisterRoutes(handler *handlers.ImpactHandler, impactRepository *repository.ImpactRepository) {
 	http.HandleFunc("/health", impacthealth.HealthHandler)
+	http.HandleFunc("/api/v1/impact/analyze", impacthealth.AnalyzeImpactHandlerWithRepository(impactRepository))
+	http.HandleFunc("/api/v1/impact/", impacthealth.GetImpactHandlerWithRepository(impactRepository))
 
 	http.HandleFunc("/impact", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {

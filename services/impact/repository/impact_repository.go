@@ -2,6 +2,7 @@ package repository
 
 import (
 	"database/sql"
+	"time"
 
 	"impact/model"
 )
@@ -33,20 +34,24 @@ func (r *ImpactRepository) SaveImpact(impact model.Impact) error {
 
 	_, err := r.DB.Exec(`
 		INSERT INTO impact_service.impact_results
-			(id, incident_id, severity, business_impact, services_affected, users_affected, calculated_score, created_at)
-		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, NOW())
+			(id, incident_id, failed_service, severity, business_impact, services_affected, affected_services, users_affected, calculated_score, created_at)
+		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, NOW())
 		ON CONFLICT (incident_id) DO UPDATE
-		SET severity = EXCLUDED.severity,
+		SET failed_service = EXCLUDED.failed_service,
+		    severity = EXCLUDED.severity,
 		    business_impact = EXCLUDED.business_impact,
 		    services_affected = EXCLUDED.services_affected,
+		    affected_services = EXCLUDED.affected_services,
 		    users_affected = EXCLUDED.users_affected,
 		    calculated_score = EXCLUDED.calculated_score,
 		    created_at = NOW()
 	`,
 		impact.IncidentID,
+		impact.FailedService,
 		impact.Severity,
 		len(impact.AffectedServices),
 		len(impact.AffectedServices),
+		joinServices(impact.AffectedServices),
 		0,
 		float64(len(impact.AffectedServices)),
 	)
@@ -58,27 +63,32 @@ func (r *ImpactRepository) GetImpact(incidentID string) (*model.Impact, error) {
 	var impact model.Impact
 	var businessImpact int
 	var servicesAffected int
+	var affectedServices string
 	var usersAffected int
 	var calculatedScore float64
+	var createdAt time.Time
 
 	err := r.DB.QueryRow(`
-		SELECT incident_id, severity, business_impact, services_affected, users_affected, calculated_score, created_at
+		SELECT incident_id, failed_service, severity, business_impact, services_affected, affected_services, users_affected, calculated_score, created_at
 		FROM impact_service.impact_results
 		WHERE incident_id = $1
 	`, incidentID).Scan(
 		&impact.IncidentID,
+		&impact.FailedService,
 		&impact.Severity,
 		&businessImpact,
 		&servicesAffected,
+		&affectedServices,
 		&usersAffected,
 		&calculatedScore,
+		&createdAt,
 	)
 
 	if err != nil {
 		return nil, err
 	}
 
-	impact.AffectedServices = make([]string, servicesAffected)
+	impact.AffectedServices = splitServices(affectedServices)
 	impact.Status = "ACTIVE"
 	return &impact, nil
 }

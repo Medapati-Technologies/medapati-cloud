@@ -1,46 +1,14 @@
-<<<<<<< HEAD
-# ---------- Build Stage ----------
-FROM golang:1.26 AS builder
-
-WORKDIR /app
-
-# Copy Go module files
-COPY go.mod ./
-COPY go.sum ./
-
-# Download dependencies
-RUN go mod download
-
-# Copy source code
-COPY services/incident ./services/incident
-
-# Build the Incident Service
-RUN go build -o incident-service ./services/incident
-
-# ---------- Runtime Stage ----------
-FROM debian:bookworm-slim
-
-WORKDIR /app
-
-# Copy compiled binary
-COPY --from=builder /app/incident-service .
-
-# Expose service port
-EXPOSE 8080
-
-# Start the service
-CMD ["./incident-service"]
-=======
-FROM golang:1.26-alpine
+FROM golang:1.26-alpine AS builder
 
 WORKDIR /app
 COPY . .
 WORKDIR /app/services/incident
 RUN go mod download
-RUN go build -o /app/incident-service .
+RUN CGO_ENABLED=0 go build -o /incident-service .
+
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates wget
 WORKDIR /app
-
+COPY --from=builder /incident-service ./incident-service
 EXPOSE 8005
-
-CMD ["/app/incident-service"]
->>>>>>> Service/Impact-sprint05
+CMD ["./incident-service"]

@@ -65,7 +65,7 @@ func (m *Manager) RunValidation(payload models.RecoveryPayload, traceID, correla
 		if m.incidentState == nil {
 			return validation, fmt.Errorf("validate incident %s: Incident Service URL is not configured", payload.IncidentID)
 		}
-		if err := m.incidentState.UpdateState(context.Background(), payload.IncidentID, incident.StateValidated); err != nil {
+		if err := m.incidentState.UpdateState(context.Background(), payload.IncidentID, incident.StateResolved); err != nil {
 			return validation, fmt.Errorf("validate incident %s: %w", payload.IncidentID, err)
 		}
 	}

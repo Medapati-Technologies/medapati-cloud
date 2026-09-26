@@ -90,8 +90,8 @@ func TestRunValidation_ValidatesIncidentOnlyAfterFourChecksPass(t *testing.T) {
 	if validation == nil || validation.Status != models.StatusPassed {
 		t.Fatalf("expected successful report validation, got %+v", validation)
 	}
-	if len(state.calls) != 1 || state.calls[0] != "inc-001:VALIDATED" {
-		t.Fatalf("expected one VALIDATED request before publishing, got %v", state.calls)
+	if len(state.calls) != 1 || state.calls[0] != "inc-001:RESOLVED" {
+		t.Fatalf("expected one RESOLVED request before publishing, got %v", state.calls)
 	}
 	if err == nil || !strings.Contains(err.Error(), "NATS is not connected") {
 		t.Fatalf("expected later publish error, got %v", err)
@@ -115,7 +115,7 @@ func TestRunValidation_UsesRecoveryTargetAsServiceName(t *testing.T) {
 	if validation == nil || validation.Status != models.StatusPassed || validation.ServiceName != "payments" {
 		t.Fatalf("expected target-based success for payments, got %+v", validation)
 	}
-	if len(state.calls) != 1 || state.calls[0] != "inc-001:VALIDATED" {
+	if len(state.calls) != 1 || state.calls[0] != "inc-001:RESOLVED" {
 		t.Fatalf("expected Incident update after four checks, got %v", state.calls)
 	}
 	if err == nil || !strings.Contains(err.Error(), "NATS is not connected") {
@@ -131,7 +131,7 @@ func TestRunValidation_IncidentRejectionStopsCompletionEvent(t *testing.T) {
 		t.Fatalf("expected saved validation and Incident rejection, got %+v, %v", validation, err)
 	}
 	if strings.Contains(err.Error(), "NATS is not connected") {
-		t.Fatalf("published before Incident accepted VALIDATED: %v", err)
+		t.Fatalf("published before Incident accepted RESOLVED: %v", err)
 	}
 }
 

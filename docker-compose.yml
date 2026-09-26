@@ -2,8 +2,10 @@ networks:
   medapati-network:
     driver: bridge
 
-services:
+volumes:
+  postgres_data:
 
+services:
   postgres:
     image: postgres:16
     environment:
@@ -12,7 +14,6 @@ services:
       POSTGRES_DB: medapati_cloud
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./services/incident/internal/repository/schema.sql:/docker-entrypoint-initdb.d/01-incidents.sql:ro
     ports:
       - "5432:5432"
     networks:
@@ -21,7 +22,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U medapati123DB -d medapati_cloud"]
       interval: 2s
       timeout: 3s
-      retries: 10
+      retries: 20
 
   nats:
     image: nats:latest
@@ -29,6 +30,20 @@ services:
     ports:
       - "4222:4222"
       - "8222:8222"
+    networks:
+      - medapati-network
+
+  incident-migrate:
+    image: migrate/migrate:v4.19.1
+    volumes:
+      - ./migrations/incident_service:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable&x-migrations-table=incident_schema_migrations
+      - up
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - medapati-network
 
@@ -40,9 +55,11 @@ services:
       - "8005:8005"
     environment:
       - PORT=8005
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
-      - INCIDENT_SERVICE_URL=http://incident-service:8005
     depends_on:
+      incident-migrate:
+        condition: service_completed_successfully
       nats:
         condition: service_started
     networks:
@@ -51,37 +68,56 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8005/health >/dev/null || exit 1"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
 
-  incident-publisher:
-    build:
-      context: .
-      dockerfile: services/incident/Dockerfile
-    environment:
-      - NATS_URL=nats://nats:4222
-      - INCIDENT_ID=INC-LOCAL-001
-      - SERVICE_NAME=payment-service
+  impact-migrate:
+    image: migrate/migrate:v4.19.1
+    volumes:
+      - ./migrations/impact_service:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable&x-migrations-table=impact_schema_migrations
+      - up
     depends_on:
-      nats:
-        condition: service_started
-      incident-service:
+      postgres:
         condition: service_healthy
-      impact:
-        condition: service_healthy
-    command: ["/app/incident-service", "publisher"]
     networks:
       - medapati-network
 
-  platform:
+  impact:
     build:
       context: .
-      dockerfile: services/platform/Dockerfile
+      dockerfile: services/impact/Dockerfile
     ports:
-      - "8080:8080"
+      - "8006:8006"
     environment:
-      - PORT=8080
+      - PORT=8006
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
+      - INCIDENT_SERVICE_URL=http://incident-service:8005
+    depends_on:
+      impact-migrate:
+        condition: service_completed_successfully
+      incident-service:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    networks:
+      - medapati-network
+
+  workflow:
+    build:
+      context: .
+      dockerfile: services/workflow/Dockerfile
+    ports:
+      - "8087:8087"
+    environment:
+      - SERVICE_NAME=workflow-service
+      - PORT=8087
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
+      - MIGRATIONS_PATH=/app/migrations/workflow_service
+      - ENV=docker
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,7 +129,7 @@ services:
   recovery-migrate:
     image: migrate/migrate:v4.19.1
     volumes:
-      - ./services/recovery/migrations:/migrations:ro
+      - ./migrations/recovery_service:/migrations:ro
     command:
       - -path=/migrations
       - -database=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable&x-migrations-table=recovery_schema_migrations
@@ -114,22 +150,22 @@ services:
       - PORT=8008
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
-      - INCIDENT_SERVICE_URL=${INCIDENT_SERVICE_URL:-}
+      - INCIDENT_SERVICE_URL=http://incident-service:8005
+      - RECOVERY_STEP_DELAY=0s
     depends_on:
-      postgres:
-        condition: service_healthy
       recovery-migrate:
         condition: service_completed_successfully
+      incident-service:
+        condition: service_healthy
       nats:
         condition: service_started
     networks:
       - medapati-network
 
-<<<<<<< HEAD
   validation-migrate:
     image: migrate/migrate:v4.19.1
     volumes:
-      - ./migrate/validation_service:/migrations:ro
+      - ./migrations/validation_service:/migrations:ro
     command:
       - -path=/migrations
       - -database=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable&x-migrations-table=validation_schema_migrations
@@ -150,44 +186,13 @@ services:
       - PORT=8009
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
-      - INCIDENT_SERVICE_URL=${INCIDENT_SERVICE_URL:-}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      validation-migrate:
-        condition: service_completed_successfully
-      nats:
-        condition: service_started
-    networks:
-      - medapati-network
-
-volumes:
-  postgres_data:
-=======
-  impact:
-    build:
-      context: .
-      dockerfile: services/impact/Dockerfile
-    ports:
-      - "8006:8006"
-    env_file:
-      - services/impact/.env
-    environment:
-      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
-      - NATS_URL=nats://nats:4222
       - INCIDENT_SERVICE_URL=http://incident-service:8005
     depends_on:
-      postgres:
+      validation-migrate:
+        condition: service_completed_successfully
+      incident-service:
         condition: service_healthy
       nats:
         condition: service_started
-      incident-service:
-        condition: service_healthy
     networks:
       - medapati-network
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8006/health >/dev/null || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
->>>>>>> Service/Impact-sprint05

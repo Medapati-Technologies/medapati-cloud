@@ -2,12 +2,11 @@ package models
 
 import "time"
 
-<<<<<<< HEAD
 const (
-	StatusOpen          = "open"
-	StatusInvestigating = "investigating"
-	StatusRecovering    = "recovering"
-	StatusResolved      = "resolved"
+	StatusOpen          = "OPEN"
+	StatusInvestigating = "INVESTIGATING"
+	StatusRecovering    = "RECOVERING"
+	StatusResolved      = "RESOLVED"
 )
 
 const (
@@ -18,17 +17,6 @@ const (
 )
 
 type Incident struct {
-	ID          string
-	Severity    string
-	Status      string
-	Source      string
-	Title       string
-	Description string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-}
-=======
-type Incident struct {
 	ID          string    `json:"id"`
 	Severity    string    `json:"severity"`
 	Status      string    `json:"status"`
@@ -38,4 +26,3 @@ type Incident struct {
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
->>>>>>> Service/Impact-sprint05

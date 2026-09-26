@@ -1,17 +1,30 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
 	pkgEvents "github.com/medapati-cloud/medapati-cloud/pkg/events"
 	pkgNATS "github.com/medapati-cloud/medapati-cloud/pkg/nats"
+	"github.com/medapati-cloud/medapati-cloud/services/incident/internal/models"
+	"github.com/medapati-cloud/medapati-cloud/services/incident/internal/repository"
 )
+
+type createIncidentRequest struct {
+	IncidentID    string `json:"incidentId"`
+	Service       string `json:"service"`
+	Severity      string `json:"severity"`
+	Title         string `json:"title"`
+	Description   string `json:"description"`
+	TraceID       string `json:"traceId"`
+	CorrelationID string `json:"correlationId"`
+}
 
 type incidentStateRequest struct {
 	NewState string `json:"newState"`
@@ -24,118 +37,170 @@ type incidentCreatedPayload struct {
 	CreatedAt  string `json:"createdAt"`
 }
 
+type server struct {
+	repo *repository.IncidentRepository
+	nats *pkgNATS.Client
+}
+
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "publisher" {
-		if err := publishIncidentCreatedEvent(); err != nil {
-			log.Fatalf("incident publisher failed: %v", err)
+	cfg := loadConfig()
+	db, err := ConnectDB(cfg)
+	if err != nil {
+		log.Fatalf("connect to PostgreSQL: %v", err)
+	}
+	defer db.Close()
+
+	natsClient, err := pkgNATS.Connect(cfg.NATSURL)
+	if err != nil {
+		log.Fatalf("connect to NATS: %v", err)
+	}
+	defer natsClient.Close()
+
+	s := &server{repo: repository.NewIncidentRepository(db), nats: natsClient}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", healthHandler)
+	mux.HandleFunc("/api/v1/incidents", s.incidentsHandler)
+	mux.HandleFunc("/api/v1/incidents/", s.incidentHandler)
+
+	log.Printf("Starting Incident Service on port %s", cfg.Port)
+	log.Fatal(http.ListenAndServe(":"+cfg.Port, mux))
+}
+
+func healthHandler(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "incident-service"})
+}
+
+func (s *server) incidentsHandler(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodPost:
+		s.createIncident(w, r)
+	case http.MethodGet:
+		incidents, err := s.repo.GetAllIncidents()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
 		}
+		writeJSON(w, http.StatusOK, incidents)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *server) incidentHandler(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1/incidents/")
+	if strings.HasSuffix(path, "/state") {
+		if r.Method != http.MethodPatch {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		s.updateState(w, r, strings.TrimSuffix(path, "/state"))
 		return
 	}
-
-	port := getEnv("PORT", "8005")
-	log.Printf("Starting Incident Service on port %s", port)
-
-	http.HandleFunc("/health", healthHandler)
-	http.HandleFunc("/api/v1/incidents/", incidentStateHandler)
-	log.Fatal(http.ListenAndServe(":"+port, nil))
-}
-
-func healthHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`{"status":"ok","service":"incident-service"}`))
-}
-
-func incidentStateHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPatch {
+	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
-	trimmed := strings.Trim(r.URL.Path, "/")
-	parts := strings.Split(trimmed, "/")
-	if len(parts) < 5 || parts[0] != "api" || parts[1] != "v1" || parts[2] != "incidents" || parts[4] != "state" {
-		http.Error(w, "invalid incident state route", http.StatusBadRequest)
+	incident, err := s.repo.GetIncident(strings.Trim(path, "/"))
+	if err != nil {
+		http.Error(w, "incident not found", http.StatusNotFound)
 		return
 	}
+	writeJSON(w, http.StatusOK, incident)
+}
 
-	incidentID := parts[3]
-	var request incidentStateRequest
+func (s *server) createIncident(w http.ResponseWriter, r *http.Request) {
+	var request createIncidentRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
-	if request.NewState == "" {
-		http.Error(w, "newState is required", http.StatusBadRequest)
+	request.IncidentID = strings.TrimSpace(request.IncidentID)
+	request.Service = strings.TrimSpace(request.Service)
+	if request.IncidentID == "" || request.Service == "" || request.TraceID == "" || request.CorrelationID == "" {
+		http.Error(w, "incidentId, service, traceId, and correlationId are required", http.StatusBadRequest)
+		return
+	}
+	if request.Severity == "" {
+		request.Severity = models.SeverityHigh
+	}
+	if request.Title == "" {
+		request.Title = "Incident affecting " + request.Service
+	}
+
+	now := time.Now().UTC()
+	incident := &models.Incident{
+		ID: request.IncidentID, Severity: request.Severity, Status: models.StatusOpen,
+		Source: request.Service, Title: request.Title, Description: request.Description,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := s.repo.CreateIncident(incident); err != nil {
+		http.Error(w, "persist incident: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	response := map[string]any{
+	event, err := pkgEvents.New(pkgEvents.EventTypeIncidentCreated, "incident-service", request.TraceID, request.CorrelationID, incidentCreatedPayload{
+		IncidentID: incident.ID, Service: request.Service, State: incident.Status, CreatedAt: now.Format(time.RFC3339Nano),
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := s.nats.Publish(pkgEvents.SubjectIncidentCreated, event); err != nil {
+		http.Error(w, "publish incident.created: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusCreated, incident)
+}
+
+func (s *server) updateState(w http.ResponseWriter, r *http.Request, incidentID string) {
+	incidentID = strings.Trim(incidentID, "/")
+	var request incidentStateRequest
+	if incidentID == "" || json.NewDecoder(r.Body).Decode(&request) != nil || strings.TrimSpace(request.NewState) == "" {
+		http.Error(w, "incidentId and newState are required", http.StatusBadRequest)
+		return
+	}
+	incident, err := s.repo.GetIncident(incidentID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "incident not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	newState := strings.ToUpper(strings.TrimSpace(request.NewState))
+	if !validStateTransition(incident.Status, newState) {
+		http.Error(w, fmt.Sprintf("invalid state transition: cannot change from %s to %s", incident.Status, newState), http.StatusBadRequest)
+		return
+	}
+	if err := s.repo.UpdateIncidentStatus(incidentID, newState); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"status":     "state updated",
 		"incidentId": incidentID,
-		"newState":   request.NewState,
-		"status":     "ok",
+		"newState":   newState,
+	})
+}
+
+func validStateTransition(current, next string) bool {
+	switch current {
+	case models.StatusOpen:
+		return next == models.StatusInvestigating
+	case models.StatusInvestigating:
+		return next == models.StatusRecovering || next == models.StatusResolved
+	case models.StatusRecovering:
+		return next == models.StatusResolved
+	default:
+		return false
 	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(response); err != nil {
-		log.Printf("failed to encode state response: %v", err)
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Printf("encode response: %v", err)
 	}
-	log.Printf("Incident state updated: incidentId=%s newState=%s", incidentID, request.NewState)
-}
-
-func publishIncidentCreatedEvent() error {
-	serviceName, err := readConfiguredServiceName()
-	if err != nil {
-		return err
-	}
-	incidentID := getEnv("INCIDENT_ID", "INC-LOCAL-001")
-	natsURL := getEnv("NATS_URL", "nats://localhost:4222")
-	createdAt := time.Now().UTC().Format(time.RFC3339)
-	payload := incidentCreatedPayload{
-		IncidentID: incidentID,
-		Service:    serviceName,
-		State:      "OPEN",
-		CreatedAt:  createdAt,
-	}
-
-	event, err := pkgEvents.New(
-		pkgEvents.EventTypeIncidentCreated,
-		"Incident Service",
-		pkgEvents.NewTraceID(),
-		"",
-		payload,
-	)
-	if err != nil {
-		return fmt.Errorf("create incident.created event: %w", err)
-	}
-
-	natsClient, err := pkgNATS.Connect(natsURL)
-	if err != nil {
-		return fmt.Errorf("connect to NATS: %w", err)
-	}
-	defer natsClient.Close()
-
-	if err := natsClient.Publish(pkgEvents.SubjectIncidentCreated, event); err != nil {
-		return fmt.Errorf("publish incident.created: %w", err)
-	}
-
-	log.Printf("Incident event published: subject=%s eventType=%s traceId=%s incidentId=%s service=%s", pkgEvents.SubjectIncidentCreated, event.EventType, event.TraceID, incidentID, serviceName)
-	return nil
-}
-
-func readConfiguredServiceName() (string, error) {
-	if serviceName := strings.TrimSpace(os.Getenv("SERVICE_NAME")); serviceName != "" {
-		return serviceName, nil
-	}
-	if serviceName := strings.TrimSpace(os.Getenv("INCIDENT_AFFECTED_SERVICE")); serviceName != "" {
-		return serviceName, nil
-	}
-	return "payment-service", nil
-}
-
-func getEnv(key, fallback string) string {
-	if val := os.Getenv(key); val != "" {
-		return val
-	}
-	return fallback
 }

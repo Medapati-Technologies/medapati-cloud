@@ -1,14 +1,9 @@
 package main
 
 import (
-	"context"
-	"database/sql"
-	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/medapati-cloud/medapati-cloud/pkg/database"
 	"github.com/medapati-cloud/medapati-cloud/pkg/nats"
@@ -31,14 +26,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	if err := ensureSchema(ctx, cfg.DBURL, dbSchema); err != nil {
-		slog.Error("failed to ensure database schema", "error", err)
-		os.Exit(1)
-	}
-
 	db, err := database.Connect(database.Config{
 		DSN:          cfg.DBURL,
 		SchemaName:   dbSchema,
@@ -51,17 +38,12 @@ func main() {
 	}
 	defer db.Close()
 
-	if err := applySchema(ctx, db, "schema.sql"); err != nil {
-		slog.Error("failed to apply database migrations", "error", err)
-		os.Exit(1)
-	}
-
 	internalRepository := internalRepo.NewRepository(db)
 	impactRepository := impactRepo.NewImpactRepository(db)
 	impactService := service.NewImpactService(internalRepository)
 	impactHandler := handlers.NewImpactHandler(impactService)
 
-	routes.RegisterRoutes(impactHandler)
+	routes.RegisterRoutes(impactHandler, impactRepository)
 
 	natsClient, err := nats.Connect(cfg.NATSURL)
 	if err != nil {
@@ -81,31 +63,4 @@ func main() {
 		slog.Error("server failed", "error", err)
 		os.Exit(1)
 	}
-}
-
-func ensureSchema(ctx context.Context, dbURL, schema string) error {
-	db, err := sql.Open("postgres", dbURL)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	_, err = db.ExecContext(ctx, fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %q", schema))
-	return err
-}
-
-func applySchema(ctx context.Context, db *sql.DB, path string) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	contents, err := io.ReadAll(file)
-	if err != nil {
-		return err
-	}
-
-	_, err = db.ExecContext(ctx, string(contents))
-	return err
 }
