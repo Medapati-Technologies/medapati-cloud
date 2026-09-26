@@ -33,43 +33,6 @@ services:
     networks:
       - medapati-network
 
-  incident-migrate:
-    image: migrate/migrate:v4.19.1
-    volumes:
-      - ./migrations/incident_service:/migrations:ro
-    command:
-      - -path=/migrations
-      - -database=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable&x-migrations-table=incident_schema_migrations
-      - up
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      - medapati-network
-
-  incident-service:
-    build:
-      context: .
-      dockerfile: services/incident/Dockerfile
-    ports:
-      - "8005:8005"
-    environment:
-      - PORT=8005
-      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
-      - NATS_URL=nats://nats:4222
-    depends_on:
-      incident-migrate:
-        condition: service_completed_successfully
-      nats:
-        condition: service_started
-    networks:
-      - medapati-network
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8005/health >/dev/null || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
   impact-migrate:
     image: migrate/migrate:v4.19.1
     volumes:
@@ -94,12 +57,9 @@ services:
       - PORT=8006
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
-      - INCIDENT_SERVICE_URL=http://incident-service:8005
     depends_on:
       impact-migrate:
         condition: service_completed_successfully
-      incident-service:
-        condition: service_healthy
       nats:
         condition: service_started
     networks:
@@ -150,13 +110,10 @@ services:
       - PORT=8008
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
-      - INCIDENT_SERVICE_URL=http://incident-service:8005
       - RECOVERY_STEP_DELAY=0s
     depends_on:
       recovery-migrate:
         condition: service_completed_successfully
-      incident-service:
-        condition: service_healthy
       nats:
         condition: service_started
     networks:
@@ -186,12 +143,9 @@ services:
       - PORT=8009
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
-      - INCIDENT_SERVICE_URL=http://incident-service:8005
     depends_on:
       validation-migrate:
         condition: service_completed_successfully
-      incident-service:
-        condition: service_healthy
       nats:
         condition: service_started
     networks:

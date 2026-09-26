@@ -21,11 +21,10 @@ four Recovery-report checks pass. A failed validation does not request
 configured, a rejected or unreachable transition prevents publication. A
 successful validation also does not publish when no Incident URL is configured.
 
-Set `INCIDENT_SERVICE_URL` to the Incident Service base URL, for example
-`http://localhost:8005` for local processes or
-`http://incident-service:8005` when that service exists on the same Docker
-network. The Incident service currently in this repository exposes only
-`/health`; configure the URL only when its state-transition route is available.
+Set `INCIDENT_SERVICE_URL` to the externally hosted Incident API base URL, for
+example `http://localhost:8005` for local processes. This repository does not
+run that API; configure a URL reachable from the Validation runtime when its
+state-transition route is required.
 Validating the incident here is a workflow policy; the four checks do not
 measure client-service health.
 
@@ -96,8 +95,6 @@ use the full result endpoint when the UI needs checks and the message.
 
 Set `DB_URL` and `NATS_URL` before running
 `go run ./services/validation` from the repository root. Run the
-[Validation migrations](../../migrate/validation_service/README.md) first. Check whether your root
-Compose file defines `validation-migrate`: the original integration checkout
-does, while the clean Validation-only branch does not. With that job,
-`docker compose up -d validation` runs migrations first; without it, apply
-them manually.
+[Validation migrations](../../migrations/validation_service/README.md) first.
+The root Compose file defines `validation-migrate`, so
+`docker compose up -d validation` runs migrations first.

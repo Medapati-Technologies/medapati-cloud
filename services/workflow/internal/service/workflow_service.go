@@ -48,10 +48,8 @@ func NewWorkflowService(repo repository.WorkflowRepository, producer EventProduc
 // only remaining checks are ones that require domain knowledge (valid
 // UUID format).
 func (s *workflowService) CreateWorkflow(ctx context.Context, req *request.CreateWorkflowRequest) (*model.Workflow, error) {
-	// IncidentID is assigned by incident-service in the shared "inc-"
-	// format (Shared Keywords, Variables & Contracts Reference,
-	// section 9) -- it is stored and forwarded exactly as received,
-	// never parsed or re-validated as a UUID.
+	// IncidentID is assigned by the upstream incident producer and is stored
+	// and forwarded exactly as received, never parsed as a UUID.
 	if req.IncidentID == "" {
 		return nil, fmt.Errorf("%w: incidentId is required", ErrInvalidInput)
 	}
