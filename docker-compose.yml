@@ -25,8 +25,50 @@ services:
 
   nats:
     image: nats:latest
+    command: ["-m", "8222"]
     ports:
       - "4222:4222"
+      - "8222:8222"
+    networks:
+      - medapati-network
+
+  incident-service:
+    build:
+      context: .
+      dockerfile: services/incident/Dockerfile
+    ports:
+      - "8005:8005"
+    environment:
+      - PORT=8005
+      - NATS_URL=nats://nats:4222
+      - INCIDENT_SERVICE_URL=http://incident-service:8005
+    depends_on:
+      nats:
+        condition: service_started
+    networks:
+      - medapati-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8005/health >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  incident-publisher:
+    build:
+      context: .
+      dockerfile: services/incident/Dockerfile
+    environment:
+      - NATS_URL=nats://nats:4222
+      - INCIDENT_ID=INC-LOCAL-001
+      - SERVICE_NAME=payment-service
+    depends_on:
+      nats:
+        condition: service_started
+      incident-service:
+        condition: service_healthy
+      impact:
+        condition: service_healthy
+    command: ["/app/incident-service", "publisher"]
     networks:
       - medapati-network
 
@@ -83,6 +125,7 @@ services:
     networks:
       - medapati-network
 
+<<<<<<< HEAD
   validation-migrate:
     image: migrate/migrate:v4.19.1
     volumes:
@@ -120,3 +163,31 @@ services:
 
 volumes:
   postgres_data:
+=======
+  impact:
+    build:
+      context: .
+      dockerfile: services/impact/Dockerfile
+    ports:
+      - "8006:8006"
+    env_file:
+      - services/impact/.env
+    environment:
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
+      - INCIDENT_SERVICE_URL=http://incident-service:8005
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+      incident-service:
+        condition: service_healthy
+    networks:
+      - medapati-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8006/health >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+>>>>>>> Service/Impact-sprint05

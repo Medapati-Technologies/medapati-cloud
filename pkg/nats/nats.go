@@ -8,6 +8,7 @@ package nats
 import (
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/medapati-cloud/medapati-cloud/pkg/events"
 
@@ -22,12 +23,18 @@ type Client struct {
 
 // Connect opens a connection to the NATS server at url.
 func Connect(url string) (*Client, error) {
-	nc, err := nats.Connect(url)
-	if err != nil {
-		return nil, fmt.Errorf("nats: connect failed: %w", err)
+	var lastErr error
+	for attempt := 0; attempt < 30; attempt++ {
+		nc, err := nats.Connect(url, nats.Timeout(2*time.Second))
+		if err == nil {
+			slog.Info("connected to NATS", "url", url)
+			return &Client{conn: nc}, nil
+		}
+		lastErr = err
+		slog.Warn("NATS not ready yet; retrying", "url", url, "attempt", attempt+1, "error", err)
+		time.Sleep(500 * time.Millisecond)
 	}
-	slog.Info("connected to NATS", "url", url)
-	return &Client{conn: nc}, nil
+	return nil, fmt.Errorf("nats: connect failed: %w", lastErr)
 }
 
 // Publish validates the event, encodes it to JSON, and publishes it to
@@ -46,6 +53,9 @@ func (c *Client) Publish(subject string, e events.Event) error {
 	if err := c.conn.Publish(subject, data); err != nil {
 		return fmt.Errorf("nats: publish failed: %w", err)
 	}
+	if err := c.conn.Flush(); err != nil {
+		return fmt.Errorf("nats: flush publish failed: %w", err)
+	}
 
 	slog.Info("published event", "subject", subject, "eventType", e.EventType, "correlationId", e.CorrelationID)
 	return nil
@@ -56,6 +66,11 @@ func (c *Client) Publish(subject string, e events.Event) error {
 // logic always receives a well-formed events.Event.
 func (c *Client) Subscribe(subject string, handler func(events.Event)) error {
 	_, err := c.conn.Subscribe(subject, func(msg *nats.Msg) {
+		sample := string(msg.Data)
+		if len(sample) > 160 {
+			sample = sample[:160]
+		}
+		slog.Info("received NATS message", "subject", msg.Subject, "bytes", len(msg.Data), "sample", sample)
 		e, err := events.Decode(msg.Data)
 		if err != nil {
 			slog.Error("failed to decode event", "subject", subject, "error", err)
@@ -70,7 +85,22 @@ func (c *Client) Subscribe(subject string, handler func(events.Event)) error {
 	if err != nil {
 		return fmt.Errorf("nats: subscribe failed: %w", err)
 	}
+	if err := c.conn.Flush(); err != nil {
+		return fmt.Errorf("nats: flush subscription failed: %w", err)
+	}
 	slog.Info("subscribed to subject", "subject", subject)
+	return nil
+}
+
+// Flush waits for the server to acknowledge the pending subscription
+// before the caller proceeds.
+func (c *Client) Flush() error {
+	if c == nil || c.conn == nil {
+		return fmt.Errorf("nats: client is nil")
+	}
+	if err := c.conn.Flush(); err != nil {
+		return fmt.Errorf("nats: flush failed: %w", err)
+	}
 	return nil
 }
 

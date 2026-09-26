@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # ---------- Build Stage ----------
 FROM golang:1.26 AS builder
 
@@ -29,3 +30,17 @@ EXPOSE 8080
 
 # Start the service
 CMD ["./incident-service"]
+=======
+FROM golang:1.26-alpine
+
+WORKDIR /app
+COPY . .
+WORKDIR /app/services/incident
+RUN go mod download
+RUN go build -o /app/incident-service .
+WORKDIR /app
+
+EXPOSE 8005
+
+CMD ["/app/incident-service"]
+>>>>>>> Service/Impact-sprint05

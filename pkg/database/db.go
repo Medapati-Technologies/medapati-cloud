@@ -15,8 +15,8 @@ import (
 
 // Config holds everything needed to open a schema-scoped connection pool.
 type Config struct {
-	DSN             string        // postgres://user:pass@host:port/db
-	SchemaName      string        // e.g. "incident_service" — enforces isolation
+	DSN             string // postgres://user:pass@host:port/db
+	SchemaName      string // e.g. "incident_service" — enforces isolation
 	MaxOpenConns    int
 	MaxIdleConns    int
 	ConnMaxLifetime time.Duration
