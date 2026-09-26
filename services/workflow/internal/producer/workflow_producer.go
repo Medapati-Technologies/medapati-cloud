@@ -1,142 +1,131 @@
-// Package producer implements service.EventProducer over NATS,
-// publishing WorkflowStarted and WorkflowCompleted using the shared
-// Medapati Cloud event envelope shape defined in Phase 5.
 package producer
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
+	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/model"
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/service"
-
-	"github.com/medapati-cloud/medapati-cloud/pkg/events"
-	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
 )
 
-const workflowSubject = "events.workflow"
+// WorkflowSelectedSubject is the subject consumed by Recovery Service.
+const WorkflowSelectedSubject = "workflow.selected"
 
-// natsProducer implements service.EventProducer over a NATS core
-// (non-JetStream) connection -- consistent with an MVP that doesn't
-// yet need message replay/persistence at the bus level; Replay
-// Service's job of reconstructing history is handled by consuming
-// events as they happen, not by re-reading a NATS stream later.
 type natsProducer struct {
 	nats   *sharednats.Client
 	source string
 }
 
-// NewNATSProducer constructs a service.EventProducer. source is this
-// service's identity as it should appear in every event's "source"
-// field (see config.Config.ServiceName).
 func NewNATSProducer(natsClient *sharednats.Client, source string) service.EventProducer {
-	return &natsProducer{
-		nats:   natsClient,
-		source: source,
-	}
+	return &natsProducer{nats: natsClient, source: source}
 }
 
-// stepPayload is the wire shape of one workflow step inside
-// WorkflowStarted -- intentionally leaner than the full domain
-// model.WorkflowStep (no id/status/output), since Recovery Service
-// only needs to know what to do, not this service's internal
-// bookkeeping about it.
-type stepPayload struct {
-	StepOrder  int             `json:"stepOrder"`
-	ActionType string          `json:"actionType"`
-	Input      json.RawMessage `json:"input"`
+type eventEnvelope struct {
+	EventID       string      `json:"eventId"`
+	EventType     string      `json:"eventType"`
+	Timestamp     time.Time   `json:"timestamp"`
+	Source        string      `json:"source"`
+	TraceID       string      `json:"traceId"`
+	CorrelationID string      `json:"correlationId,omitempty"`
+	Payload       interface{} `json:"payload"`
+}
+
+type recoveryStep struct {
+	Step        int    `json:"step"`
+	Description string `json:"description"`
 }
 
 type workflowStartedPayload struct {
-	IncidentID    string        `json:"incidentId"`
-	Name          string        `json:"name"`
-	TriggerSource string        `json:"triggerSource"`
-	Steps         []stepPayload `json:"steps"`
-	StartedAt     *time.Time    `json:"startedAt"`
+	WorkflowID string         `json:"workflowId"`
+	IncidentID string         `json:"incidentId"`
+	Action     string         `json:"action"`
+	Target     string         `json:"target"`
+	Steps      []recoveryStep `json:"steps,omitempty"`
 }
 
-// PublishWorkflowStarted publishes to the "events.workflow" subject,
-// per the shared Medapati Cloud NATS subject convention
-// ("events.<producer-domain>", not per-event-type) documented in the
-// Shared Keywords, Variables & Contracts Reference.
-func (p *natsProducer) PublishWorkflowStarted(ctx context.Context, w *model.Workflow) error {
-	payload := workflowStartedPayload{
-		IncidentID:    w.IncidentID,
-		Name:          w.Name,
-		TriggerSource: w.TriggerSource,
-		Steps:         stepPayloadsFrom(w.Steps),
-		StartedAt:     w.StartedAt,
+// PublishWorkflowStarted emits Recovery Service's existing request contract:
+// WorkflowStarted on workflow.selected.
+func (p *natsProducer) PublishWorkflowStarted(_ context.Context, w *model.Workflow) error {
+	if p.nats == nil || p.nats.Conn == nil {
+		return fmt.Errorf("producer: NATS client is nil")
+	}
+	if len(w.Steps) == 0 {
+		return fmt.Errorf("producer: workflow %s has no recovery steps", w.ID)
 	}
 
-	event, err := events.New(
-		"WorkflowStarted",
-		p.source,
-		w.TraceID,
-		w.CorrelationID,
-		payload,
-	)
+	action, target, err := recoveryAction(w.Steps[0])
 	if err != nil {
 		return err
 	}
-
-	return p.nats.Publish(workflowSubject, event)
-}
-func stepPayloadsFrom(steps []model.WorkflowStep) []stepPayload {
-	out := make([]stepPayload, 0, len(steps))
-	for _, s := range steps {
-		out = append(out, stepPayload{StepOrder: s.StepOrder, ActionType: s.ActionType, Input: s.Input})
+	steps := make([]recoveryStep, 0, len(w.Steps))
+	for _, step := range w.Steps {
+		steps = append(steps, recoveryStep{Step: step.StepOrder, Description: step.Description})
 	}
-	return out
-}
 
-type stepSummary struct {
-	StepOrder  int    `json:"stepOrder"`
-	ActionType string `json:"actionType"`
-	Status     string `json:"status"`
+	return p.publish("WorkflowStarted", w, workflowStartedPayload{
+		WorkflowID: w.ID,
+		IncidentID: w.IncidentID,
+		Action:     action,
+		Target:     target,
+		Steps:      steps,
+	})
 }
 
 type workflowCompletedPayload struct {
-	IncidentID   string        `json:"incidentId"`
-	Status       string        `json:"status"`
-	StartedAt    *time.Time    `json:"startedAt"`
-	CompletedAt  *time.Time    `json:"completedAt"`
-	DurationMs   int64         `json:"durationMs"`
-	StepsSummary []stepSummary `json:"stepsSummary"`
+	WorkflowID  string     `json:"workflowId"`
+	IncidentID  string     `json:"incidentId"`
+	Status      string     `json:"status"`
+	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
 }
 
-// PublishWorkflowCompleted also publishes to "events.workflow" (same
-// subject as PublishWorkflowStarted -- the shared contract keys
-// subjects by producer domain, not by event type; EventType in the
-// envelope is what distinguishes them). Status in the payload may be
-// "completed", "failed", or "cancelled" -- see the Phase 5 design
-// decision to fold all three terminal outcomes into this one event
-// rather than inventing extra event types not in the shared contract.
-func (p *natsProducer) PublishWorkflowCompleted(ctx context.Context, w *model.Workflow) error {
-	var durationMs int64
-	if w.StartedAt != nil && w.CompletedAt != nil {
-		durationMs = w.CompletedAt.Sub(*w.StartedAt).Milliseconds()
-	}
+func (p *natsProducer) PublishWorkflowCompleted(_ context.Context, w *model.Workflow) error {
+	return p.publish("WorkflowCompleted", w, workflowCompletedPayload{
+		WorkflowID:  w.ID,
+		IncidentID:  w.IncidentID,
+		Status:      string(w.Status),
+		StartedAt:   w.StartedAt,
+		CompletedAt: w.CompletedAt,
+	})
+}
 
-	payload := workflowCompletedPayload{
-		IncidentID:   w.IncidentID,
-		Status:       string(w.Status),
-		StartedAt:    w.StartedAt,
-		CompletedAt:  w.CompletedAt,
-		DurationMs:   durationMs,
-		StepsSummary: nil,
+func (p *natsProducer) publish(eventType string, w *model.Workflow, payload interface{}) error {
+	if p.nats == nil || p.nats.Conn == nil {
+		return fmt.Errorf("producer: NATS client is nil")
 	}
-
-	event, err := events.New(
-		"WorkflowCompleted",
-		p.source,
-		w.TraceID,
-		w.CorrelationID,
-		payload,
-	)
+	data, err := json.Marshal(eventEnvelope{
+		EventID:       "evt-" + uuid.NewString(),
+		EventType:     eventType,
+		Timestamp:     time.Now().UTC(),
+		Source:        p.source,
+		TraceID:       w.TraceID,
+		CorrelationID: w.CorrelationID,
+		Payload:       payload,
+	})
 	if err != nil {
-		return err
+		return fmt.Errorf("producer: encode %s: %w", eventType, err)
 	}
+	if err := p.nats.Publish(WorkflowSelectedSubject, data); err != nil {
+		return fmt.Errorf("producer: publish %s: %w", eventType, err)
+	}
+	return p.nats.Conn.Flush()
+}
 
-	return p.nats.Publish(workflowSubject, event)
+func recoveryAction(step model.WorkflowStep) (string, string, error) {
+	var input struct {
+		Action string `json:"action"`
+		Target string `json:"target"`
+	}
+	if err := json.Unmarshal(step.Input, &input); err != nil {
+		return "", "", fmt.Errorf("producer: decode recovery step: %w", err)
+	}
+	if input.Action == "" || input.Target == "" {
+		return "", "", fmt.Errorf("producer: recovery action and target are required")
+	}
+	return input.Action, input.Target, nil
 }

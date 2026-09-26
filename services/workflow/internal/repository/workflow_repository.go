@@ -43,7 +43,7 @@ func (r *postgresWorkflowRepository) Create(ctx context.Context, w *model.Workfl
 	const insertWorkflow = `
 		INSERT INTO workflows
         (id, event_id, event_type, trace_id, incident_id, correlation_id, name, status, trigger_source, impact_snapshot)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10)
 		RETURNING created_at, updated_at`
 
 	err = tx.QueryRowContext(ctx, insertWorkflow,
@@ -82,9 +82,9 @@ func (r *postgresWorkflowRepository) GetByID(
 	const selectWorkflow = `
 		SELECT
 			id,
-			event_id,
-			event_type,
-			trace_id,
+			COALESCE(event_id, ''),
+			COALESCE(event_type, ''),
+			COALESCE(trace_id, ''),
 			incident_id,
 			correlation_id,
 			name,
@@ -118,7 +118,7 @@ func (r *postgresWorkflowRepository) GetByID(
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("repository: workflow not found: %w", err)
+			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("repository: get workflow: %w", err)
 	}
@@ -131,6 +131,18 @@ func (r *postgresWorkflowRepository) GetByID(
 	w.Steps = steps
 
 	return &w, nil
+}
+
+func (r *postgresWorkflowRepository) GetByEventID(ctx context.Context, eventID string) (*model.Workflow, error) {
+	var id string
+	err := r.db.QueryRowContext(ctx, `SELECT id FROM workflows WHERE event_id = $1`, eventID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repository: get workflow by event ID: %w", err)
+	}
+	return r.GetByID(ctx, id)
 }
 
 // ReplaceSteps deletes all existing steps for a workflow and inserts
@@ -604,6 +616,77 @@ func (r *postgresWorkflowRepository) SaveResolutionReport(
 
 	return nil
 }
+
+func (r *postgresWorkflowRepository) GetResolutionReport(ctx context.Context, workflowID string) (*model.ResolutionReport, error) {
+	const reportQuery = `
+		SELECT event_id, event_type, COALESCE(trace_id, ''), incident_id,
+		       correlation_id, workflow_name, status, trigger_source,
+		       COALESCE(severity, ''), COALESCE(blast_radius, 0),
+		       COALESCE(impact_summary, ''), COALESCE(recommended_response, ''),
+		       COALESCE(expected_outcome, ''), COALESCE(summary, ''),
+		       started_at, completed_at
+		FROM resolution_reports
+		WHERE workflow_id = $1`
+
+	report := &model.ResolutionReport{}
+	var severity, impactSummary string
+	var blastRadius int
+	err := r.db.QueryRowContext(ctx, reportQuery, workflowID).Scan(
+		&report.EventID,
+		&report.EventType,
+		&report.TraceID,
+		&report.IncidentID,
+		&report.CorrelationID,
+		&report.WorkflowName,
+		&report.Status,
+		&report.TriggerSource,
+		&severity,
+		&blastRadius,
+		&impactSummary,
+		&report.RecommendedResponse,
+		&report.ExpectedOutcome,
+		&report.Summary,
+		&report.StartedAt,
+		&report.CompletedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repository: get resolution report: %w", err)
+	}
+	report.ImpactDetails = map[string]interface{}{
+		"severity":      severity,
+		"blastRadius":   blastRadius,
+		"impactSummary": impactSummary,
+	}
+
+	const stepsQuery = `
+		SELECT step_order, action, COALESCE(description, ''), COALESCE(target, ''),
+		       COALESCE(reason, ''), COALESCE(expected_result, ''), status
+		FROM resolution_report_steps
+		WHERE report_id = (SELECT id FROM resolution_reports WHERE workflow_id = $1)
+		ORDER BY step_order`
+	rows, err := r.db.QueryContext(ctx, stepsQuery, workflowID)
+	if err != nil {
+		return nil, fmt.Errorf("repository: get resolution report steps: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var step model.POAStep
+		var target string
+		if err := rows.Scan(&step.StepOrder, &step.Action, &step.Description, &target, &step.Reason, &step.ExpectedResult, &step.Status); err != nil {
+			return nil, fmt.Errorf("repository: scan resolution report step: %w", err)
+		}
+		step.Target = target
+		report.PlanOfAction = append(report.PlanOfAction, step)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("repository: iterate resolution report steps: %w", err)
+	}
+	return report, nil
+}
+
 func (r *postgresWorkflowRepository) insertSteps(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -616,13 +699,23 @@ func (r *postgresWorkflowRepository) insertSteps(
 			workflow_id,
 			step_order,
 			action_type,
+			description,
+			target,
+			reason,
+			expected_result,
 			status,
 			input,
 			output
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7)`
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
 
 	for _, step := range steps {
+		if len(step.Input) == 0 {
+			step.Input = []byte(`{}`)
+		}
+		if len(step.Output) == 0 {
+			step.Output = []byte(`{}`)
+		}
 		_, err := tx.ExecContext(
 			ctx,
 			query,
@@ -630,6 +723,10 @@ func (r *postgresWorkflowRepository) insertSteps(
 			workflowID,
 			step.StepOrder,
 			step.ActionType,
+			step.Description,
+			step.Target,
+			step.Reason,
+			step.ExpectedResult,
 			step.Status,
 			step.Input,
 			step.Output,

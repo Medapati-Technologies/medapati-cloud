@@ -30,6 +30,7 @@ type WorkflowRepository interface {
 	// GetByID loads a workflow with its steps, ordered by
 	// step_order. Returns ErrNotFound if no such workflow exists.
 	GetByID(ctx context.Context, id string) (*model.Workflow, error)
+	GetByEventID(ctx context.Context, eventID string) (*model.Workflow, error)
 
 	// Update persists changes to a workflow's own columns (name,
 	// status, startedAt, completedAt). It does not touch steps --
@@ -61,4 +62,5 @@ type WorkflowRepository interface {
 	ListBlueprints(ctx context.Context) ([]*model.WorkflowBlueprint, error)
 	UpdateStep(ctx context.Context, step *model.WorkflowStep) error
 	SaveResolutionReport(ctx context.Context, workflowID string, report *model.ResolutionReport) error
+	GetResolutionReport(ctx context.Context, workflowID string) (*model.ResolutionReport, error)
 }

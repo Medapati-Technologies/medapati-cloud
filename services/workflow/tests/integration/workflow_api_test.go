@@ -28,11 +28,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 
+	sharednats "github.com/medapati-cloud/medapati-cloud/pkg/nats"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/consumer"
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/controller"
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/database"
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/dto/response"
-	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/events/consumer"
-	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/events/producer"
+	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/producer"
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/repository"
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/router"
 	"github.com/medapati-cloud/medapati-cloud/services/workflow/internal/service"
@@ -66,35 +67,27 @@ func setupTestEnv(t *testing.T) *testEnv {
 
 	migCtx, migCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer migCancel()
-	if err := database.RunMigrations(migCtx, db, "../../migrations"); err != nil {
+	if err := database.RunMigrations(migCtx, db, "../../../../migrations/workflow_service"); err != nil {
 		t.Fatalf("failed to run migrations: %v", err)
 	}
 
-	// Isolate each test run by truncating rather than dropping/
-	// recreating the schema -- a real CI pipeline would likely use a
-	// fresh database per job instead, but that's infrastructure this
-	// local-first MVP doesn't set up. Documented tradeoff, not an
-	// oversight.
-	if _, err := db.Exec(`TRUNCATE workflow_events, workflow_steps, workflows CASCADE`); err != nil {
-		t.Fatalf("failed to truncate tables: %v", err)
-	}
-
-	natsConn, err := nats.Connect(natsURL, nats.Timeout(3*time.Second))
+	natsClient, err := sharednats.Connect(natsURL)
 	if err != nil {
 		t.Skipf("skipping integration test: nats not reachable at %s: %v", natsURL, err)
 	}
+	natsConn := natsClient.Conn
 
 	repo := repository.NewPostgresWorkflowRepository(db)
-	eventProducer := producer.NewNATSProducer(natsConn, "workflow-service-test")
+	eventProducer := producer.NewNATSProducer(natsClient, "workflow-service-test")
 	workflowService := service.NewWorkflowService(repo, eventProducer)
 
-	impactConsumer := consumer.NewImpactConsumer(natsConn, workflowService)
+	impactConsumer := consumer.NewImpactConsumer(natsClient, workflowService)
 	if err := impactConsumer.Start(); err != nil {
 		t.Fatalf("failed to start event consumer: %v", err)
 	}
 
 	workflowController := controller.NewWorkflowController(workflowService)
-	healthController := controller.NewHealthController(db, natsConn, "workflow-service-test")
+	healthController := controller.NewHealthController(db, "workflow-service-test")
 	handler := router.NewRouter(workflowController, healthController)
 
 	server := httptest.NewServer(handler)
@@ -127,7 +120,13 @@ func createWorkflow(t *testing.T, env *testEnv, incidentID string) response.Work
 		"incidentId": incidentID,
 		"name":       "Integration test workflow",
 		"steps": []map[string]interface{}{
-			{"stepOrder": 1, "actionType": "trigger_recovery"},
+			{
+				"stepOrder":   1,
+				"actionType":  "trigger_recovery",
+				"description": "Restart the integration test service.",
+				"target":      "integration-test-service",
+				"input":       map[string]string{"action": "restart_service", "target": "integration-test-service"},
+			},
 		},
 	}
 	raw, _ := json.Marshal(body)
@@ -206,18 +205,18 @@ func TestWorkflowLifecycle_CreateGetExecute(t *testing.T) {
 		t.Error("expected both startedAt and completedAt to be set")
 	}
 	if len(executed.Steps) == 0 {
-	t.Fatal("expected workflow to contain at least one step")
-}
+		t.Fatal("expected workflow to contain at least one step")
+	}
 
-step := executed.Steps[0]
+	step := executed.Steps[0]
 
-if step.Status != "completed" {
-	t.Errorf("step status = %s, want completed", step.Status)
-}
+	if step.Status != "completed" {
+		t.Errorf("step status = %s, want completed", step.Status)
+	}
 
-if step.StartedAt == nil || step.CompletedAt == nil {
-	t.Error("expected step startedAt and completedAt to be set")
-}
+	if step.StartedAt == nil || step.CompletedAt == nil {
+		t.Error("expected step startedAt and completedAt to be set")
+	}
 
 	// Verify directly against the database too -- catches a bug where
 	// the API response looks right but the repository never actually
@@ -231,21 +230,21 @@ if step.StartedAt == nil || step.CompletedAt == nil {
 	}
 	var stepStatus string
 
-    err = env.db.QueryRow(`
+	err = env.db.QueryRow(`
 	SELECT status
 	FROM workflow_steps
 	WHERE workflow_id = $1
 	ORDER BY step_order
 	LIMIT 1
-`  , created.ID).Scan(&stepStatus)
+`, created.ID).Scan(&stepStatus)
 
-     if err != nil {
-	t.Fatalf("failed to query workflow step status: %v", err)
-     }
+	if err != nil {
+		t.Fatalf("failed to query workflow step status: %v", err)
+	}
 
-    if stepStatus != "completed" {
-	t.Errorf("database step status = %s, want completed", stepStatus)
-    }
+	if stepStatus != "completed" {
+		t.Errorf("database step status = %s, want completed", stepStatus)
+	}
 }
 
 func TestPauseFromPending_ReturnsInvalidStateTransition(t *testing.T) {
@@ -347,28 +346,35 @@ func TestListWorkflows_FiltersAndPaginates(t *testing.T) {
 	}
 }
 
-// TestImpactCalculatedEvent_CreatesWorkflow is the one test that
-// exercises the event-driven path end-to-end: publish a real
-// ImpactCalculated message to NATS and confirm the consumer creates
-// (and, per the documented scaffold behavior, executes) a workflow
-// for it -- with the correlationId correctly inherited, which is the
-// single most important invariant for Replay Service downstream.
-func TestImpactCalculatedEvent_CreatesWorkflow(t *testing.T) {
+func TestImpactAssessed_PersistsBeforeRecoveryRequest(t *testing.T) {
 	env := setupTestEnv(t)
 
 	incidentID := "inc-" + uuid.New().String()
 	correlationID := "corr-" + uuid.New().String()
+	traceID := "trace-" + uuid.New().String()
+	eventID := "evt-" + uuid.New().String()
+
+	output, err := env.nats.SubscribeSync(producer.WorkflowSelectedSubject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.nats.Flush(); err != nil {
+		t.Fatal(err)
+	}
 
 	envelope := map[string]interface{}{
-		"eventId":       uuid.New().String(),
+		"eventId":       eventID,
 		"eventType":     "ImpactCalculated",
 		"timestamp":     time.Now().UTC().Format(time.RFC3339),
 		"source":        "impact-service-test",
+		"traceId":       traceID,
 		"correlationId": correlationID,
 		"payload": map[string]interface{}{
 			"incidentId":       incidentID,
 			"severity":         "high",
-			"affectedServices": []string{"checkout-service"},
+			"blastRadius":      2,
+			"affectedServices": []string{"notification_service", "configuration_service"},
+			"impactSummary":    "Notification and configuration services are affected",
 		},
 	}
 	data, err := json.Marshal(envelope)
@@ -376,29 +382,39 @@ func TestImpactCalculatedEvent_CreatesWorkflow(t *testing.T) {
 		t.Fatalf("failed to marshal test envelope: %v", err)
 	}
 
-	if err := env.nats.Publish("events.impact", data); err != nil {
+	if err := env.nats.Publish(consumer.ImpactAssessedSubject, data); err != nil {
 		t.Fatalf("failed to publish ImpactCalculated: %v", err)
 	}
 	if err := env.nats.Flush(); err != nil {
 		t.Fatalf("nats flush failed: %v", err)
 	}
 
-	// The consumer processes messages on its own goroutine, so poll
-	// briefly rather than assuming instant delivery and processing.
-	deadline := time.Now().Add(5 * time.Second)
-	var workflowCount int
-	for time.Now().Before(deadline) {
-		if err := env.db.QueryRow(`SELECT COUNT(*) FROM workflows WHERE incident_id = $1`, incidentID).Scan(&workflowCount); err == nil && workflowCount == 1 {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
+	message, err := output.NextMsg(5 * time.Second)
+	if err != nil {
+		t.Fatalf("Recovery request was not published: %v", err)
 	}
-	if workflowCount != 1 {
-		t.Fatalf("expected exactly 1 workflow created from the ImpactCalculated event within 5s, found %d", workflowCount)
+
+	var recoveryEvent struct {
+		EventType string `json:"eventType"`
+		TraceID   string `json:"traceId"`
+		Payload   struct {
+			WorkflowID string `json:"workflowId"`
+			IncidentID string `json:"incidentId"`
+			Action     string `json:"action"`
+			Target     string `json:"target"`
+		} `json:"payload"`
+	}
+	if err := json.Unmarshal(message.Data, &recoveryEvent); err != nil {
+		t.Fatal(err)
+	}
+	if recoveryEvent.EventType != "WorkflowStarted" || recoveryEvent.TraceID != traceID ||
+		recoveryEvent.Payload.IncidentID != incidentID || recoveryEvent.Payload.Action != "restart_service" ||
+		recoveryEvent.Payload.Target != "notification_service" {
+		t.Fatalf("unexpected recovery event: %+v", recoveryEvent)
 	}
 
 	var correlationFromDB, statusFromDB string
-	err = env.db.QueryRow(`SELECT correlation_id, status FROM workflows WHERE incident_id = $1`, incidentID).
+	err = env.db.QueryRow(`SELECT correlation_id, status FROM workflows WHERE id = $1`, recoveryEvent.Payload.WorkflowID).
 		Scan(&correlationFromDB, &statusFromDB)
 	if err != nil {
 		t.Fatalf("failed to query created workflow: %v", err)
@@ -407,6 +423,31 @@ func TestImpactCalculatedEvent_CreatesWorkflow(t *testing.T) {
 		t.Errorf("workflow correlationId = %s, want %s (must be inherited from the event, not regenerated)", correlationFromDB, correlationID)
 	}
 	if statusFromDB != "completed" {
-		t.Errorf("workflow status = %s, want completed (auto-executed per scaffold behavior)", statusFromDB)
+		t.Errorf("workflow status = %s, want completed before recovery publication", statusFromDB)
+	}
+
+	for table, query := range map[string]string{
+		"workflow_steps":          `SELECT COUNT(*) FROM workflow_steps WHERE workflow_id = $1`,
+		"workflow_events":         `SELECT COUNT(*) FROM workflow_events WHERE workflow_id = $1`,
+		"resolution_reports":      `SELECT COUNT(*) FROM resolution_reports WHERE workflow_id = $1`,
+		"resolution_report_steps": `SELECT COUNT(*) FROM resolution_report_steps WHERE report_id = (SELECT id FROM resolution_reports WHERE workflow_id = $1)`,
+	} {
+		var count int
+		if err := env.db.QueryRow(query, recoveryEvent.Payload.WorkflowID).Scan(&count); err != nil || count == 0 {
+			t.Fatalf("%s was not persisted before publication: count=%d err=%v", table, count, err)
+		}
+	}
+	var blueprintCount int
+	if err := env.db.QueryRow(`SELECT COUNT(*) FROM workflow_blueprints WHERE validation_criteria->>'workflowId' = $1`, recoveryEvent.Payload.WorkflowID).Scan(&blueprintCount); err != nil || blueprintCount != 1 {
+		t.Fatalf("workflow blueprint was not persisted: count=%d err=%v", blueprintCount, err)
+	}
+
+	if err := env.nats.Publish(consumer.ImpactAssessedSubject, data); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(250 * time.Millisecond)
+	var workflowCount int
+	if err := env.db.QueryRow(`SELECT COUNT(*) FROM workflows WHERE event_id = $1`, eventID).Scan(&workflowCount); err != nil || workflowCount != 1 {
+		t.Fatalf("duplicate event was not idempotent: count=%d err=%v", workflowCount, err)
 	}
 }

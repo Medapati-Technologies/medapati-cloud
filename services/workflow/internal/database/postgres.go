@@ -106,10 +106,12 @@ func RunMigrations(ctx context.Context, db *sql.DB, migrationsDir string) error 
 
 func ensureMigrationsTable(ctx context.Context, db *sql.DB) error {
 	const stmt = `
-		CREATE TABLE IF NOT EXISTS schema_migrations (
+		CREATE TABLE IF NOT EXISTS workflow_schema_migrations (
 			version     VARCHAR(255) PRIMARY KEY,
 			applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-		)`
+		);
+		COMMENT ON TABLE workflow_schema_migrations IS
+			'Workflow Service migration versions applied to this database.'`
 	if _, err := db.ExecContext(ctx, stmt); err != nil {
 		return fmt.Errorf("database: create schema_migrations: %w", err)
 	}
@@ -119,7 +121,7 @@ func ensureMigrationsTable(ctx context.Context, db *sql.DB) error {
 func isApplied(ctx context.Context, db *sql.DB, version string) (bool, error) {
 	var exists bool
 	err := db.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)`, version,
+		`SELECT EXISTS(SELECT 1 FROM workflow_schema_migrations WHERE version = $1)`, version,
 	).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("database: check migration %s: %w", version, err)
@@ -140,7 +142,7 @@ func applyMigration(ctx context.Context, db *sql.DB, version, sqlText string) er
 	if _, err := tx.ExecContext(ctx, sqlText); err != nil {
 		return fmt.Errorf("database: exec migration: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, version); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO workflow_schema_migrations (version) VALUES ($1)`, version); err != nil {
 		return fmt.Errorf("database: record migration version: %w", err)
 	}
 	return tx.Commit()

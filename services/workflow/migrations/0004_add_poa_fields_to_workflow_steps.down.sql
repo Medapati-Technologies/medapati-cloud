@@ -1,5 +1,0 @@
-ALTER TABLE workflow_steps
-DROP COLUMN IF EXISTS description,
-DROP COLUMN IF EXISTS target,
-DROP COLUMN IF EXISTS reason,
-DROP COLUMN IF EXISTS expected_result;s

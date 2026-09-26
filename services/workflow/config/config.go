@@ -76,7 +76,7 @@ func Load() (*Config, error) {
 		// port-allocation table (section 4 of the Shared Keywords,
 		// Variables & Contracts Reference) -- every service must use
 		// a unique port or two services on the same port will crash.
-		Port: getEnv("PORT", "8007"),
+		Port: getEnv("PORT", "8087"),
 		// DB_URL, not DATABASE_URL: the shared env var name. No local
 		// fallback default -- per "Observable By Default", a missing
 		// DB_URL should fail loudly in validate() below, not silently
@@ -84,7 +84,7 @@ func Load() (*Config, error) {
 		DatabaseURL:    getEnv("DB_URL", ""),
 		NATSURL:        getEnv("NATS_URL", ""),
 		LogLevel:       getEnv("LOG_LEVEL", "info"),
-		MigrationsPath: getEnv("MIGRATIONS_PATH", "./migrations"),
+		MigrationsPath: getEnv("MIGRATIONS_PATH", "./migrations/workflow_service"),
 		// ENV, not ENVIRONMENT: the shared env var name.
 		Environment: getEnv("ENV", "local"),
 	}

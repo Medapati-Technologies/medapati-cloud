@@ -209,17 +209,19 @@ func TestUpdateWorkflow_BlockedWhenNotPending(t *testing.T) {
 	}
 }
 
-func TestHandleImpactCalculated_CreatesAndExecutesWorkflow(t *testing.T) {
+func TestHandleImpactAssessed_CreatesPersistsThenPublishesWorkflow(t *testing.T) {
 	svc, repo, producer := newTestService()
 
-	payload := service.ImpactCalculatedPayload{
+	payload := service.ImpactAssessedPayload{
+		EventID:          "evt-impact-test",
+		EventType:        "ImpactCalculated",
 		IncidentID:       "inc-" + uuid.New().String(),
 		CorrelationID:    model.NewCorrelationID(),
 		Severity:         "high",
 		AffectedServices: []string{"checkout-service", "payments-service"},
 	}
 
-	wf, err := svc.HandleImpactCalculated(context.Background(), payload)
+	wf, err := svc.HandleImpactAssessed(context.Background(), payload)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -230,8 +232,8 @@ func TestHandleImpactCalculated_CreatesAndExecutesWorkflow(t *testing.T) {
 	if wf.CorrelationID != payload.CorrelationID {
 		t.Errorf("correlationId was not inherited from the event -- this would break Replay's timeline reconstruction")
 	}
-	if wf.TriggerSource != "events.impact" {
-		t.Errorf("triggerSource = %s, want events.impact", wf.TriggerSource)
+	if wf.TriggerSource != "impact.assessed" {
+		t.Errorf("triggerSource = %s, want impact.assessed", wf.TriggerSource)
 	}
 	// One trigger_recovery step per affected service, per
 	// buildDefaultSteps' documented assumption.
@@ -247,6 +249,50 @@ func TestHandleImpactCalculated_CreatesAndExecutesWorkflow(t *testing.T) {
 	}
 	if _, ok := repo.workflows[wf.ID]; !ok {
 		t.Error("workflow should have been persisted")
+	}
+}
+
+func TestHandleImpactAssessed_DuplicateEventIsIgnored(t *testing.T) {
+	svc, repo, producer := newTestService()
+	payload := service.ImpactAssessedPayload{
+		EventID:          "evt-duplicate",
+		EventType:        "ImpactCalculated",
+		IncidentID:       "INC-duplicate",
+		CorrelationID:    "corr-duplicate",
+		TraceID:          "trace-duplicate",
+		AffectedServices: []string{"notification_service"},
+	}
+
+	first, err := svc.HandleImpactAssessed(context.Background(), payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.HandleImpactAssessed(context.Background(), payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID != second.ID || len(repo.workflows) != 1 || len(producer.startedCalls) != 1 {
+		t.Fatalf("duplicate was reprocessed: first=%s second=%s workflows=%d publications=%d", first.ID, second.ID, len(repo.workflows), len(producer.startedCalls))
+	}
+}
+
+func TestGenerateResolutionReport_DoesNotPersistPendingSnapshot(t *testing.T) {
+	svc, repo, _ := newTestService()
+	wf := &model.Workflow{
+		ID:             model.NewWorkflowID(),
+		IncidentID:     "INC-pending-report",
+		CorrelationID:  "corr-pending-report",
+		Name:           "Pending report",
+		Status:         model.WorkflowStatusPending,
+		ImpactSnapshot: []byte(`{}`),
+	}
+	repo.seed(wf)
+
+	if _, err := svc.GenerateResolutionReport(context.Background(), wf.ID); err != nil {
+		t.Fatal(err)
+	}
+	if repo.reportsSaved != 0 {
+		t.Fatalf("pending GET /report persisted %d report(s)", repo.reportsSaved)
 	}
 }
 

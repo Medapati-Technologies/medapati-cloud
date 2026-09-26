@@ -15,8 +15,9 @@ import (
 // framework, just a map and a few error-injection fields -- matching
 // the platform's "Simple Over Clever" principle.
 type mockRepository struct {
-	workflows map[string]*model.Workflow
-	events    []*model.WorkflowEvent
+	workflows    map[string]*model.Workflow
+	events       []*model.WorkflowEvent
+	reportsSaved int
 
 	createErr       error
 	getErr          error
@@ -62,6 +63,15 @@ func (m *mockRepository) GetByID(ctx context.Context, id string) (*model.Workflo
 	cp := *w
 	cp.Steps = append([]model.WorkflowStep(nil), w.Steps...)
 	return &cp, nil
+}
+
+func (m *mockRepository) GetByEventID(ctx context.Context, eventID string) (*model.Workflow, error) {
+	for _, workflow := range m.workflows {
+		if workflow.EventID == eventID {
+			return m.GetByID(ctx, workflow.ID)
+		}
+	}
+	return nil, repository.ErrNotFound
 }
 
 func (m *mockRepository) Update(ctx context.Context, w *model.Workflow) error {
@@ -146,14 +156,19 @@ func (m *mockRepository) UpdateStep(
 	ctx context.Context,
 	step *model.WorkflowStep,
 ) error {
+	m.reportsSaved++
 	return nil
 }
-func (m *mockRepository) UpdateResolutionReport(
+func (m *mockRepository) SaveResolutionReport(
 	ctx context.Context,
 	workflowID string,
-	report []byte,
+	report *model.ResolutionReport,
 ) error {
 	return nil
+}
+
+func (m *mockRepository) GetResolutionReport(context.Context, string) (*model.ResolutionReport, error) {
+	return nil, repository.ErrNotFound
 }
 
 // mockProducer is a minimal in-memory stand-in for

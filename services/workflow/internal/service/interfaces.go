@@ -26,10 +26,10 @@ type WorkflowService interface {
 	CancelWorkflow(ctx context.Context, id string, reason string) (*model.Workflow, error)
 	ListWorkflows(ctx context.Context, filter repository.ListFilter) ([]*model.Workflow, int, error)
 
-	// HandleImpactCalculated is called by the event consumer when an
-	// ImpactCalculated event arrives. It creates a workflow from the
+	// HandleImpactAssessed is called by the event consumer when an
+	// ImpactCalculated/ImpactAssessed event arrives. It creates a workflow from the
 	// event payload and runs it through the execution path.
-	HandleImpactCalculated(ctx context.Context, payload ImpactCalculatedPayload) (*model.Workflow, error)
+	HandleImpactAssessed(ctx context.Context, payload ImpactAssessedPayload) (*model.Workflow, error)
 }
 
 // EventProducer decouples the Service layer from the concrete NATS
@@ -41,13 +41,15 @@ type EventProducer interface {
 
 // ImpactCalculatedPayload is the minimal set of fields the Service
 // layer needs from a consumed ImpactCalculated event.
-type ImpactCalculatedPayload struct {
+type ImpactAssessedPayload struct {
 	EventID          string
 	EventType        string
 	IncidentID       string
 	CorrelationID    string
 	TraceID          string
 	Severity         string
+	BlastRadius      int
 	AffectedServices []string
+	ImpactSummary    string
 	ImpactSnapshot   json.RawMessage
 }
