@@ -54,15 +54,16 @@ services:
       context: .
       dockerfile: services/replay/Dockerfile
     ports:
-      - "8081:8081"
+      - "8002:8002"
     environment:
-      - PORT=8081
-      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - PORT=8002
+      - DATABASE_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
       - SERVICE_NAME=telemetry
       - TELEMETRY_SUBJECT=telemetry.events
       - REPLAY_SUBJECT=events.replay
       - SERVICE_NAME=replay-service
+      - DB_SCHEMA=telemetry_service
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,4 +72,5 @@ services:
     networks:
       - medapati-network
       
+      - medapati-network
       - medapati-network

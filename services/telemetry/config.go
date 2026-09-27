@@ -1,28 +1,21 @@
 package main
 
-import "os"
+import (
+	"github.com/medapati-cloud/medapati-cloud/pkg/config"
+)
 
 type Config struct {
-    Port            string
-    DBURL           string
-    NATSURL         string
-    ServiceName     string
-    TelemetrySubject string
+	Port       string
+	DBURL      string
+	NATSURL    string
+	SchemaName string
 }
 
 func loadConfig() Config {
-    return Config{
-        Port:             getEnv("PORT", "8080"),
-        DBURL:            getEnv("DB_URL", ""),
-        NATSURL:          getEnv("NATS_URL", ""),
-        ServiceName:      getEnv("SERVICE_NAME", "telemetry"),
-        TelemetrySubject: getEnv("TELEMETRY_SUBJECT", "telemetry.events"),
-    }
-}
-
-func getEnv(key, fallback string) string {
-    if val := os.Getenv(key); val != "" {
-        return val
-    }
-    return fallback
+	return Config{
+		Port:       config.GetEnv("PORT", "8002"),
+		DBURL:      config.GetEnv("DATABASE_URL", "postgres://postgres:password@localhost:5432/medapati?sslmode=disable"),
+		NATSURL:    config.GetEnv("NATS_URL", "nats://localhost:4222"),
+		SchemaName: config.GetEnv("DB_SCHEMA", "telemetry_service"),
+	}
 }
