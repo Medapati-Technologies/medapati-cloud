@@ -71,6 +71,29 @@ services:
         condition: service_started
     networks:
       - medapati-network
-      
-      - medapati-network
+
+  simulation:
+    build:
+      context: .
+      dockerfile: services/simulation/Dockerfile
+    env_file:
+      - ./services/simulation/.env
+    ports:
+      - "8001:8001"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=medapati123DB
+      - DB_PASSWORD=medapati_cloud
+      - DB_NAME=medapati_cloud
+      - NATS_URL=nats://nats:4222
+      - ENV=development
+      - LOG_LEVEL=info
+      - STORAGE_BACKEND=postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    networks:
       - medapati-network

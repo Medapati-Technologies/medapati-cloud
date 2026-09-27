@@ -21,6 +21,10 @@ const (
 	SubjectReplayRecorded       = "replay.recorded"
 )
 
+const (
+	SourceSimulationService = "simulation-service"
+)
+
 // EventType constants — PascalCase, matching the Blueprint's per-service
 // Produces lists (§8), used to populate Event.EventType. These are
 // payload-level identifiers: what an event *is*, independent of which
