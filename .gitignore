@@ -24,8 +24,13 @@ profile.cov
 go.work
 go.work.sum
 
-# env file
-.env
+# env file -- anchored to repo root only. This is Core Team's shared
+# .env.example copied to a real, secret-bearing .env (DB_URL, NATS_URL)
+# and must never be committed. Per-service .env files
+# (services/*/.env, services/*/*-service/.env) contain only a PORT
+# number -- not a secret -- and are intentionally tracked in git, so
+# this pattern must NOT match them.
+/.env
 
 # Editor/IDE
 # .idea/

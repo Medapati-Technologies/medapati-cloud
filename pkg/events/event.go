@@ -17,11 +17,9 @@ import (
 // reconstruct the full timeline from the very first event, even
 // before correlation has happened.
 //
-// CorrelationID is NOT set at first. It stays empty on
-// failure.simulated, telemetry.generated, and detection.created.
-// correlation-service is the only service that generates it, once its
-// grouping algorithm decides which detections belong to the same
-// incident. From correlation.completed onward, every event carries it.
+// CorrelationID is optional. It may be empty on early lifecycle events
+// and, once assigned by an orchestrating service, is propagated unchanged
+// through downstream events.
 type Event struct {
 	EventID       string          `json:"eventId"`
 	EventType     string          `json:"eventType"`
@@ -39,11 +37,9 @@ type Event struct {
 // TraceID if you're reacting to one, or generate a fresh one only if
 // you are simulation-service originating a brand-new run.
 //
-// correlationID should be passed as "" by every service upstream of
-// correlation-service. Only correlation-service should pass a real,
-// newly generated value here. Every service downstream of
-// correlation-service should pass through whatever CorrelationID it
-// received on the event it's reacting to.
+// correlationID may be empty for early lifecycle events. Once a value has
+// been assigned, downstream services should pass through the CorrelationID
+// received on the event they're reacting to.
 func New(eventType, source, traceID, correlationID string, payload any) (Event, error) {
 	if traceID == "" {
 		return Event{}, fmt.Errorf("events: traceID is required")
@@ -72,9 +68,8 @@ func NewTraceID() string {
 	return "trace-" + uuid.NewString()
 }
 
-// NewCorrelationID generates a fresh CorrelationID. Only
-// correlation-service should call this, once its grouping algorithm
-// has decided a set of detections belong together.
+// NewCorrelationID generates a fresh CorrelationID for an originating or
+// orchestrating service when no upstream value exists.
 func NewCorrelationID() string {
 	return "corr-" + uuid.NewString()
 }
