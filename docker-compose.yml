@@ -156,6 +156,126 @@ services:
         condition: service_started
     networks:
       - medapati-network
+<<<<<<< HEAD
 
 volumes:
   postgres_data:
+=======
+  impact-migrate:
+    image: migrate/migrate:v4.19.1
+    volumes:
+      - ./migrations/impact_service:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable&x-migrations-table=impact_schema_migrations
+      - up
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - medapati-network
+
+  impact:
+    build:
+      context: .
+      dockerfile: services/impact/Dockerfile
+    ports:
+      - "8006:8006"
+    environment:
+      - PORT=8006
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
+    depends_on:
+      impact-migrate:
+        condition: service_completed_successfully
+      nats:
+        condition: service_started
+    networks:
+      - medapati-network
+
+  workflow:
+    build:
+      context: .
+      dockerfile: services/workflow/Dockerfile
+    ports:
+      - "8007:8007"
+    environment:
+      - SERVICE_NAME=workflow-service
+      - PORT=8007
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
+      - MIGRATIONS_PATH=/app/migrations/workflow_service
+      - ENV=docker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    networks:
+      - medapati-network
+
+  recovery-migrate:
+    image: migrate/migrate:v4.19.1
+    volumes:
+      - ./migrations/recovery_service:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable&x-migrations-table=recovery_schema_migrations
+      - up
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - medapati-network
+
+  recovery:
+    build:
+      context: .
+      dockerfile: services/recovery/Dockerfile
+    ports:
+      - "8008:8008"
+    environment:
+      - PORT=8008
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
+      - RECOVERY_STEP_DELAY=0s
+    depends_on:
+      recovery-migrate:
+        condition: service_completed_successfully
+      nats:
+        condition: service_started
+    networks:
+      - medapati-network
+
+  validation-migrate:
+    image: migrate/migrate:v4.19.1
+    volumes:
+      - ./migrations/validation_service:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable&x-migrations-table=validation_schema_migrations
+      - up
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - medapati-network
+
+  validation:
+    build:
+      context: .
+      dockerfile: services/validation/Dockerfile
+    ports:
+      - "8009:8009"
+    environment:
+      - PORT=8009
+      - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
+      - NATS_URL=nats://nats:4222
+    depends_on:
+      validation-migrate:
+        condition: service_completed_successfully
+      nats:
+        condition: service_started
+    networks:
+      - medapati-network
+>>>>>>> 2edf18c05cfc101479939f630771f68a4d2543be
