@@ -14,11 +14,9 @@
 //     generated once by simulation-service and passed through unchanged by
 //     every downstream service, so Replay can reconstruct a full timeline
 //     regardless of whether correlation ever grouped anything.
-//   - CorrelationID is optional. It is legitimately empty on
-//     failure.simulated, telemetry.generated, and detection.created, and is
-//     only populated starting at correlation-service, once its grouping
-//     algorithm has run. Validate does NOT require CorrelationID — doing so
-//     would reject every valid event upstream of correlation-service.
+//   - CorrelationID is optional. It is legitimately empty on early lifecycle
+//     events and is propagated after an originating or orchestrating service
+//     assigns it. Validate does NOT require CorrelationID.
 package events
 
 import (
@@ -47,13 +45,8 @@ var (
 //   - EventType is one of the known EventType* constants in subjects.go
 //   - Payload is present and contains structurally valid JSON
 //
-// CorrelationID is deliberately NOT validated here. It is optional and is
-// expected to be empty for every event upstream of correlation-service (see
-// failure.simulated, telemetry.generated, detection.created in the
-// lifecycle table). Rejecting those events for lacking a CorrelationID
-// would be incorrect — a service should not "fix" this by generating an
-// early value; only correlation-service is allowed to call
-// events.NewCorrelationID().
+// CorrelationID is deliberately NOT validated here. It is optional, and
+// rejecting early lifecycle events for lacking one would be incorrect.
 //
 // Validate performs no business-logic checks (e.g. whether a payload's
 // fields are semantically correct) — that responsibility stays with each
