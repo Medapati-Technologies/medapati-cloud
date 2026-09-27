@@ -156,11 +156,9 @@ services:
         condition: service_started
     networks:
       - medapati-network
-<<<<<<< HEAD
 
 volumes:
   postgres_data:
-=======
   impact-migrate:
     image: migrate/migrate:v4.19.1
     volumes:
@@ -278,4 +276,3 @@ volumes:
         condition: service_started
     networks:
       - medapati-network
->>>>>>> 2edf18c05cfc101479939f630771f68a4d2543be
