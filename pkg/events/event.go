@@ -78,3 +78,23 @@ func NewTraceID() string {
 func NewCorrelationID() string {
 	return "corr-" + uuid.NewString()
 }
+
+// Validate ensures the event envelope is complete enough to process.
+func (e Event) Validate() error {
+	if e.EventID == "" {
+		return fmt.Errorf("events: eventID is required")
+	}
+	if e.EventType == "" {
+		return fmt.Errorf("events: eventType is required")
+	}
+	if e.Source == "" {
+		return fmt.Errorf("events: source is required")
+	}
+	if e.TraceID == "" {
+		return fmt.Errorf("events: traceID is required")
+	}
+	if e.Timestamp.IsZero() {
+		return fmt.Errorf("events: timestamp is required")
+	}
+	return nil
+}
