@@ -1,0 +1,1 @@
+DROP SCHEMA IF EXISTS impact_service CASCADE;

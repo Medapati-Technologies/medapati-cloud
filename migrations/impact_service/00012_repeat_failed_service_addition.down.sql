@@ -1,0 +1,1 @@
+-- No-op: migration 00011 already introduced failed_service.
