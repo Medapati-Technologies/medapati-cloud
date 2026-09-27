@@ -70,10 +70,10 @@ services:
       context: .
       dockerfile: services/workflow/Dockerfile
     ports:
-      - "8087:8087"
+      - "8007:8007"
     environment:
       - SERVICE_NAME=workflow-service
-      - PORT=8087
+      - PORT=8007
       - DB_URL=postgres://medapati123DB:medapati_cloud@postgres:5432/medapati_cloud?sslmode=disable
       - NATS_URL=nats://nats:4222
       - MIGRATIONS_PATH=/app/migrations/workflow_service

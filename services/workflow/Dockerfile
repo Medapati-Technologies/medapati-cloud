@@ -10,5 +10,5 @@ FROM debian:bookworm-slim
 WORKDIR /app
 COPY --from=builder /workflow-service ./workflow-service
 COPY migrations/workflow_service ./migrations/workflow_service
-EXPOSE 8087
+EXPOSE 8007
 CMD ["./workflow-service"]

@@ -72,11 +72,11 @@ func Load() (*Config, error) {
 
 	cfg := &Config{
 		ServiceName: getEnv("SERVICE_NAME", "workflow-service"),
-		// 8087 is workflow-service's assigned port in the shared
+		// 8007 is workflow-service's assigned port in the shared
 		// port-allocation table (section 4 of the Shared Keywords,
 		// Variables & Contracts Reference) -- every service must use
 		// a unique port or two services on the same port will crash.
-		Port: getEnv("PORT", "8087"),
+		Port: getEnv("PORT", "8007"),
 		// DB_URL, not DATABASE_URL: the shared env var name. No local
 		// fallback default -- per "Observable By Default", a missing
 		// DB_URL should fail loudly in validate() below, not silently
